@@ -1,5 +1,6 @@
 package com.deltatime.data.repository
 
+import com.deltatime.data.dao.TrackerStatsRow
 import com.deltatime.data.entity.TimestampRecordEntity
 import com.deltatime.data.entity.TrackerEntity
 import com.deltatime.domain.model.TimelineDayGroup
@@ -23,45 +24,40 @@ internal fun TimestampRecordEntity.toDomain(): TimestampRecord = TimestampRecord
 
 internal fun mapTrackers(
     trackers: List<TrackerEntity>,
-    allRecords: List<TimestampRecordEntity>,
-    today: LocalDate,
-    zone: ZoneId
-): List<Tracker> = trackers.map { trackerEntity ->
-    val trackerRecords = allRecords.filter { it.trackerId == trackerEntity.id }
-    val runningRecord = trackerRecords.firstOrNull { it.endTimestamp == null }
-    val completedRecords = trackerRecords.filter { it.endTimestamp != null }
+    stats: List<TrackerStatsRow>
+): List<Tracker> {
+    val statsById = stats.associateBy { it.trackerId }
+    return trackers.map { trackerEntity ->
+        val s = statsById[trackerEntity.id]
+        val state = when {
+            s?.runningSince != null -> TrackerState.Running(
+                since = Instant.ofEpochMilli(s.runningSince)
+            )
+            s?.lastDeltaMs != null -> TrackerState.Completed(
+                lastDelta = s.lastDeltaMs.milliseconds
+            )
+            else -> TrackerState.Idle
+        }
 
-    val state = when {
-        runningRecord != null -> TrackerState.Running(
-            since = Instant.ofEpochMilli(runningRecord.startTimestamp)
+        Tracker(
+            id = trackerEntity.id,
+            name = trackerEntity.name,
+            emoji = trackerEntity.emoji,
+            colorHex = trackerEntity.colorHex,
+            state = state,
+            currentStartTime = s?.runningSince?.let { Instant.ofEpochMilli(it) },
+            lastDelta = s?.lastDeltaMs?.milliseconds,
+            averageDelta = s?.averageDeltaMs?.toLong()?.milliseconds,
+            totalRecords = s?.totalRecords ?: 0,
+            todayRecords = s?.todayRecords ?: 0
         )
-        completedRecords.isNotEmpty() -> TrackerState.Completed(
-            lastDelta = (completedRecords.first().deltaDurationMs ?: 0).milliseconds
-        )
-        else -> TrackerState.Idle
     }
+}
 
-    val deltas = completedRecords.mapNotNull { it.deltaDurationMs }
-    val averageDelta = if (deltas.isNotEmpty()) {
-        (deltas.sum() / deltas.size).milliseconds
-    } else null
-
-    val todayRecords = completedRecords.count { record ->
-        Instant.ofEpochMilli(record.startTimestamp).atZone(zone).toLocalDate() == today
-    }
-
-    Tracker(
-        id = trackerEntity.id,
-        name = trackerEntity.name,
-        emoji = trackerEntity.emoji,
-        colorHex = trackerEntity.colorHex,
-        state = state,
-        currentStartTime = runningRecord?.let { Instant.ofEpochMilli(it.startTimestamp) },
-        lastDelta = completedRecords.firstOrNull()?.deltaDurationMs?.milliseconds,
-        averageDelta = averageDelta,
-        totalRecords = completedRecords.size,
-        todayRecords = todayRecords
-    )
+internal fun todayBoundsMs(today: LocalDate, zone: ZoneId): Pair<Long, Long> {
+    val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    return start to end
 }
 
 internal fun groupTimelineEvents(

@@ -26,14 +26,12 @@ class TrackerRepository @Inject constructor(
 
     fun getAllTrackers(): Flow<List<Tracker>> = combine(
         trackerDao.getAllTrackers(),
-        timestampRecordDao.getAllRecords()
-    ) { trackers, allRecords ->
-        mapTrackers(
-            trackers = trackers,
-            allRecords = allRecords,
-            today = LocalDate.now(),
-            zone = ZoneId.systemDefault()
-        )
+        timestampRecordDao.observeRecordCount()
+    ) { trackers, _ ->
+        val zone = ZoneId.systemDefault()
+        val (todayStart, todayEnd) = todayBoundsMs(LocalDate.now(zone), zone)
+        val stats = timestampRecordDao.getTrackerStatsSnapshot(todayStart, todayEnd)
+        mapTrackers(trackers, stats)
     }
 
     suspend fun createTracker(name: String, emoji: String? = null, colorHex: String? = null): Long {

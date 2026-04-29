@@ -1,6 +1,6 @@
 package com.deltatime.data.repository
 
-import com.deltatime.data.entity.TimestampRecordEntity
+import com.deltatime.data.dao.TrackerStatsRow
 import com.deltatime.data.entity.TrackerEntity
 import com.deltatime.domain.model.TrackerState
 import org.junit.Assert.assertEquals
@@ -17,35 +17,59 @@ private val TODAY: LocalDate = LocalDate.parse("2026-04-29")
 
 private fun epoch(iso: String): Long = Instant.parse(iso).toEpochMilli()
 
+private fun stats(
+    id: Long,
+    total: Int = 0,
+    avg: Double? = null,
+    last: Long? = null,
+    today: Int = 0,
+    runningSince: Long? = null
+) = TrackerStatsRow(
+    trackerId = id,
+    totalRecords = total,
+    averageDeltaMs = avg,
+    lastDeltaMs = last,
+    todayRecords = today,
+    runningSince = runningSince
+)
+
 class TrackerMappersTest {
 
     @Test
     fun emptyTrackerListProducesEmptyOutput() {
-        val result = mapTrackers(emptyList(), emptyList(), TODAY, UTC)
+        val result = mapTrackers(emptyList(), emptyList())
         assertTrue(result.isEmpty())
     }
 
     @Test
-    fun trackerWithNoRecordsIsIdle() {
+    fun trackerWithNoStatsRowIsIdle() {
         val tracker = TrackerEntity(id = 1, name = "Wait")
-        val result = mapTrackers(listOf(tracker), emptyList(), TODAY, UTC).single()
+        val result = mapTrackers(listOf(tracker), emptyList()).single()
         assertEquals(TrackerState.Idle, result.state)
         assertNull(result.lastDelta)
         assertNull(result.averageDelta)
+        assertNull(result.currentStartTime)
         assertEquals(0, result.totalRecords)
         assertEquals(0, result.todayRecords)
     }
 
     @Test
-    fun trackerWithRunningRecordReportsRunningState() {
+    fun trackerWithEmptyStatsRowIsIdle() {
+        // SQL LEFT JOIN still returns a row for trackers without records — verify the mapper
+        // treats COUNT=0 / NULL fields as Idle.
         val tracker = TrackerEntity(id = 1, name = "Wait")
-        val running = TimestampRecordEntity(
-            id = 10,
-            trackerId = 1,
-            startTimestamp = epoch("2026-04-29T08:00:00Z"),
-            endTimestamp = null
-        )
-        val result = mapTrackers(listOf(tracker), listOf(running), TODAY, UTC).single()
+        val row = stats(id = 1, total = 0)
+        val result = mapTrackers(listOf(tracker), listOf(row)).single()
+        assertEquals(TrackerState.Idle, result.state)
+        assertNull(result.lastDelta)
+        assertNull(result.averageDelta)
+    }
+
+    @Test
+    fun runningSinceProducesRunningState() {
+        val tracker = TrackerEntity(id = 1, name = "Wait")
+        val row = stats(id = 1, runningSince = epoch("2026-04-29T08:00:00Z"))
+        val result = mapTrackers(listOf(tracker), listOf(row)).single()
         assertTrue(result.state is TrackerState.Running)
         assertEquals(
             Instant.parse("2026-04-29T08:00:00Z"),
@@ -55,154 +79,111 @@ class TrackerMappersTest {
     }
 
     @Test
-    fun trackerWithCompletedRecordReportsLastDelta() {
+    fun lastDeltaWithoutRunningSinceProducesCompletedState() {
         val tracker = TrackerEntity(id = 1, name = "Wait")
-        val completed = TimestampRecordEntity(
-            id = 10,
-            trackerId = 1,
-            startTimestamp = epoch("2026-04-29T08:00:00Z"),
-            endTimestamp = epoch("2026-04-29T08:01:30Z"),
-            deltaDurationMs = 90_000
-        )
-        val result = mapTrackers(listOf(tracker), listOf(completed), TODAY, UTC).single()
+        val row = stats(id = 1, total = 1, avg = 90_000.0, last = 90_000L, today = 1)
+        val result = mapTrackers(listOf(tracker), listOf(row)).single()
         assertEquals(TrackerState.Completed(lastDelta = 90_000.milliseconds), result.state)
         assertEquals(90_000.milliseconds, result.lastDelta)
         assertEquals(90_000.milliseconds, result.averageDelta)
         assertEquals(1, result.totalRecords)
-    }
-
-    /**
-     * Regression for A1: averageDelta must compute over ALL completed records, not the last 10.
-     * The legacy `getTrackerById` path silently capped this. With 12 deltas of 1000ms each,
-     * the correct answer is 1000ms — anything else (e.g. partial sums divided by 10) would
-     * still be 1000ms here, so add a heterogeneous case below to actually catch a cap.
-     */
-    @Test
-    fun averageDeltaIsComputedOverAllCompletedRecords() {
-        val tracker = TrackerEntity(id = 1, name = "Wait")
-        val records = (0 until 12).map { i ->
-            TimestampRecordEntity(
-                id = i.toLong(),
-                trackerId = 1,
-                startTimestamp = epoch("2026-04-29T08:00:00Z") + i * 1000L,
-                endTimestamp = epoch("2026-04-29T08:00:01Z") + i * 1000L,
-                deltaDurationMs = 1_000
-            )
-        }
-        val result = mapTrackers(listOf(tracker), records, TODAY, UTC).single()
-        assertEquals(12, result.totalRecords)
-        assertEquals(1_000.milliseconds, result.averageDelta)
-    }
-
-    /**
-     * Heterogeneous deltas: average must include the older 11th+ record. If the cap returned,
-     * the average over the first 10 (most recent) records would be 1000ms, but the true
-     * average over all 11 records — the eleventh has delta 12_000ms — is 2_000ms.
-     */
-    @Test
-    fun averageDeltaCoversOlderRecords() {
-        val tracker = TrackerEntity(id = 1, name = "Wait")
-        val recent = (0 until 10).map { i ->
-            TimestampRecordEntity(
-                id = i.toLong(),
-                trackerId = 1,
-                startTimestamp = epoch("2026-04-29T09:00:00Z") + i * 1000L,
-                endTimestamp = epoch("2026-04-29T09:00:01Z") + i * 1000L,
-                deltaDurationMs = 1_000
-            )
-        }
-        val older = TimestampRecordEntity(
-            id = 100,
-            trackerId = 1,
-            startTimestamp = epoch("2026-04-29T08:00:00Z"),
-            endTimestamp = epoch("2026-04-29T08:00:12Z"),
-            deltaDurationMs = 12_000
-        )
-        val result = mapTrackers(listOf(tracker), recent + older, TODAY, UTC).single()
-        // (1000 * 10 + 12000) / 11 = 2000ms
-        assertEquals(2_000.milliseconds, result.averageDelta)
-    }
-
-    @Test
-    fun todayCountIgnoresRecordsFromOtherDays() {
-        val tracker = TrackerEntity(id = 1, name = "Wait")
-        val today = TimestampRecordEntity(
-            id = 1, trackerId = 1,
-            startTimestamp = epoch("2026-04-29T10:00:00Z"),
-            endTimestamp = epoch("2026-04-29T10:00:30Z"),
-            deltaDurationMs = 30_000
-        )
-        val yesterday = TimestampRecordEntity(
-            id = 2, trackerId = 1,
-            startTimestamp = epoch("2026-04-28T22:00:00Z"),
-            endTimestamp = epoch("2026-04-28T22:00:30Z"),
-            deltaDurationMs = 30_000
-        )
-        val tomorrow = TimestampRecordEntity(
-            id = 3, trackerId = 1,
-            startTimestamp = epoch("2026-04-30T01:00:00Z"),
-            endTimestamp = epoch("2026-04-30T01:00:30Z"),
-            deltaDurationMs = 30_000
-        )
-        val result = mapTrackers(
-            listOf(tracker),
-            listOf(today, yesterday, tomorrow),
-            TODAY,
-            UTC
-        ).single()
-        assertEquals(3, result.totalRecords)
         assertEquals(1, result.todayRecords)
     }
 
     @Test
-    fun runningRecordOverridesCompletedForState() {
+    fun runningSinceOverridesCompletedForState() {
+        // SQL stats can populate both runningSince (active record) and lastDeltaMs (prior
+        // completed record). State must report Running, but lastDelta still surfaces for the UI.
         val tracker = TrackerEntity(id = 1, name = "Wait")
-        val completed = TimestampRecordEntity(
-            id = 1, trackerId = 1,
-            startTimestamp = epoch("2026-04-29T08:00:00Z"),
-            endTimestamp = epoch("2026-04-29T08:00:30Z"),
-            deltaDurationMs = 30_000
+        val row = stats(
+            id = 1,
+            total = 1,
+            avg = 30_000.0,
+            last = 30_000L,
+            today = 1,
+            runningSince = epoch("2026-04-29T09:00:00Z")
         )
-        val running = TimestampRecordEntity(
-            id = 2, trackerId = 1,
-            startTimestamp = epoch("2026-04-29T09:00:00Z"),
-            endTimestamp = null
-        )
-        val result = mapTrackers(listOf(tracker), listOf(completed, running), TODAY, UTC).single()
+        val result = mapTrackers(listOf(tracker), listOf(row)).single()
         assertTrue(result.state is TrackerState.Running)
-        // lastDelta still surfaces the completed record so the UI can show "Last: 30s"
         assertEquals(30_000.milliseconds, result.lastDelta)
     }
 
     @Test
-    fun recordsForOtherTrackersAreIgnored() {
-        val a = TrackerEntity(id = 1, name = "A")
-        val b = TrackerEntity(id = 2, name = "B")
-        val recordForA = TimestampRecordEntity(
-            id = 1, trackerId = 1,
-            startTimestamp = epoch("2026-04-29T08:00:00Z"),
-            endTimestamp = epoch("2026-04-29T08:00:30Z"),
-            deltaDurationMs = 30_000
-        )
-        val result = mapTrackers(listOf(a, b), listOf(recordForA), TODAY, UTC)
-        assertEquals(1, result.first { it.id == 1L }.totalRecords)
-        assertEquals(0, result.first { it.id == 2L }.totalRecords)
-        assertEquals(TrackerState.Idle, result.first { it.id == 2L }.state)
+    fun averageDeltaConvertsDoubleToLongMillis() {
+        val tracker = TrackerEntity(id = 1, name = "Wait")
+        // SQL AVG returns REAL; mapper truncates to Long ms (matches kotlin.time.Duration.milliseconds).
+        val row = stats(id = 1, total = 3, avg = 1666.666, last = 2000L, today = 0)
+        val result = mapTrackers(listOf(tracker), listOf(row)).single()
+        assertEquals(1666.milliseconds, result.averageDelta)
     }
 
     @Test
-    fun nullDeltaInOnlyCompletedRecordYieldsNullAverage() {
-        // Defensive A1 guard: if every completed record has null deltaDurationMs (corrupt / WIP),
-        // averageDelta must remain null instead of NaN-ing or throwing.
+    fun nullAverageRemainsNull() {
         val tracker = TrackerEntity(id = 1, name = "Wait")
-        val record = TimestampRecordEntity(
-            id = 1, trackerId = 1,
-            startTimestamp = epoch("2026-04-29T08:00:00Z"),
-            endTimestamp = epoch("2026-04-29T08:00:30Z"),
-            deltaDurationMs = null
-        )
-        val result = mapTrackers(listOf(tracker), listOf(record), TODAY, UTC).single()
-        assertEquals(1, result.totalRecords)
+        val row = stats(id = 1, total = 0, avg = null)
+        val result = mapTrackers(listOf(tracker), listOf(row)).single()
         assertNull(result.averageDelta)
+    }
+
+    @Test
+    fun statsForUnknownTrackerAreDropped() {
+        val tracker = TrackerEntity(id = 1, name = "A")
+        val rows = listOf(
+            stats(id = 1, total = 1, last = 1000L),
+            stats(id = 99, total = 5, last = 1000L) // orphan stats — no matching tracker
+        )
+        val result = mapTrackers(listOf(tracker), rows)
+        assertEquals(1, result.size)
+        assertEquals(1L, result.single().id)
+    }
+
+    @Test
+    fun trackerColorAndEmojiPropagateThroughMapper() {
+        val tracker = TrackerEntity(
+            id = 1,
+            name = "Run",
+            emoji = "🏃",
+            colorHex = "#FF5722"
+        )
+        val result = mapTrackers(listOf(tracker), emptyList()).single()
+        assertEquals("🏃", result.emoji)
+        assertEquals("#FF5722", result.colorHex)
+        assertEquals("Run", result.name)
+    }
+
+    @Test
+    fun multipleTrackersJoinByIdIndependently() {
+        val a = TrackerEntity(id = 1, name = "A")
+        val b = TrackerEntity(id = 2, name = "B")
+        val rows = listOf(
+            stats(id = 1, total = 3, last = 1000L, today = 1),
+            stats(id = 2, total = 0, runningSince = epoch("2026-04-29T08:00:00Z"))
+        )
+        val result = mapTrackers(listOf(a, b), rows).associateBy { it.id }
+        assertEquals(3, result.getValue(1L).totalRecords)
+        assertEquals(TrackerState.Completed(1000.milliseconds), result.getValue(1L).state)
+        assertEquals(0, result.getValue(2L).totalRecords)
+        assertTrue(result.getValue(2L).state is TrackerState.Running)
+    }
+
+    @Test
+    fun todayBoundsCoverFullLocalDay() {
+        // todayBoundsMs returns [start, end) for the local-zone day. Verify span = 86_400_000ms
+        // (the SQL today-count comparison relies on this half-open interval).
+        val (start, end) = todayBoundsMs(TODAY, UTC)
+        assertEquals(epoch("2026-04-29T00:00:00Z"), start)
+        assertEquals(epoch("2026-04-30T00:00:00Z"), end)
+        assertEquals(86_400_000L, end - start)
+    }
+
+    @Test
+    fun todayBoundsRespectNonUtcZone() {
+        // For a NY-zone day, the UTC range is shifted +5h (or +4h DST). Sanity-check the start
+        // boundary lands in the previous UTC day.
+        val ny = ZoneId.of("America/New_York")
+        val (start, end) = todayBoundsMs(LocalDate.parse("2026-04-29"), ny)
+        // 2026-04-29 NY DST → start is 2026-04-29T04:00:00Z (DST UTC-4)
+        assertEquals(epoch("2026-04-29T04:00:00Z"), start)
+        assertEquals(epoch("2026-04-30T04:00:00Z"), end)
     }
 }

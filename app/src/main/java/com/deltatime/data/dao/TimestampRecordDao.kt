@@ -15,6 +15,39 @@ interface TimestampRecordDao {
     @Query("SELECT * FROM timestamp_records ORDER BY startTimestamp DESC")
     fun getAllRecords(): Flow<List<TimestampRecordEntity>>
 
+    /**
+     * Lightweight change-trigger Flow: emits on every insert/update/delete of timestamp_records.
+     * Cheaper than getAllRecords() when downstream just needs to know "something changed".
+     */
+    @Query("SELECT COUNT(*) FROM timestamp_records")
+    fun observeRecordCount(): Flow<Int>
+
+    /**
+     * Per-tracker stats projection. Computed in SQL so getAllTrackers() does not load
+     * every record into memory. todayStart/todayEnd are wall-clock-day boundaries in epoch
+     * millis; pass `[startOfDay, endOfDay)`.
+     */
+    @Query(
+        "SELECT " +
+            "t.id AS trackerId, " +
+            "COUNT(CASE WHEN r.endTimestamp IS NOT NULL THEN 1 END) AS totalRecords, " +
+            "AVG(CASE WHEN r.endTimestamp IS NOT NULL THEN r.deltaDurationMs END) AS averageDeltaMs, " +
+            "(SELECT r2.deltaDurationMs FROM timestamp_records r2 " +
+            "    WHERE r2.trackerId = t.id AND r2.endTimestamp IS NOT NULL " +
+            "    ORDER BY r2.startTimestamp DESC LIMIT 1) AS lastDeltaMs, " +
+            "SUM(CASE WHEN r.endTimestamp IS NOT NULL " +
+            "         AND r.startTimestamp >= :todayStart " +
+            "         AND r.startTimestamp < :todayEnd THEN 1 ELSE 0 END) AS todayRecords, " +
+            "MAX(CASE WHEN r.endTimestamp IS NULL THEN r.startTimestamp END) AS runningSince " +
+            "FROM trackers t " +
+            "LEFT JOIN timestamp_records r ON r.trackerId = t.id " +
+            "GROUP BY t.id"
+    )
+    suspend fun getTrackerStatsSnapshot(
+        todayStart: Long,
+        todayEnd: Long
+    ): List<com.deltatime.data.dao.TrackerStatsRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecord(record: TimestampRecordEntity): Long
 
