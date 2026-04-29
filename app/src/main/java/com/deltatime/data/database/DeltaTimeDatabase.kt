@@ -13,7 +13,7 @@ import com.deltatime.data.entity.TrackerEntity
         TimestampRecordEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class DeltaTimeDatabase : RoomDatabase() {
     abstract fun trackerDao(): TrackerDao

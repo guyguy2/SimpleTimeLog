@@ -72,18 +72,18 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | A2 | ViewModel zero error handling (M4) | 13 `viewModelScope.launch` blocks in `TrackerViewModel.kt`, none wrapped — Room/DataStore exception silently cancels coroutine |
 | A3 | Domain imports Compose `Color` (M1) | `Tracker.kt:3,11`, `TimelineEvent.kt:4` — blocks JVM testing of domain |
 
-#### B. Build hygiene quick wins (S, all)
+#### B. Build hygiene quick wins — **all done** (commit pending)
 
-| Id | Title | Evidence |
-|----|-------|----------|
-| B1 | Test packages still `com.happypuppy.span` (QW1) | `app/src/test/java/com/happypuppy/span/ExampleUnitTest.kt`, `app/src/androidTest/java/com/happypuppy/span/ExampleInstrumentedTest.kt` |
-| B2 | `parseColor` catches base `Exception` (QW3) | `TrackerRepository.kt:244` |
-| B3 | `lifecycle-runtime-ktx` duplicate (QW5) | `app/build.gradle.kts:77` redundant alongside `lifecycle-runtime-compose` |
-| B4 | DAO providers missing `@Singleton` (QW6) | `DatabaseModule.kt:31,36` (only `provideDatabase` and `provideThemePreferencesRepository` are scoped) |
-| B5 | `material-icons-extended` pinned outside BOM (QW7) | `libs.versions.toml:38` uses `version.ref = "materialIconsExtended"` |
-| B6 | KSP `2.3.3` vs Kotlin `2.3.20` (QW8) | `libs.versions.toml:3,16` — confirm release builds + bump |
-| B7 | `exportSchema = false` (QW9) | `DeltaTimeDatabase.kt:16`; no migration safety |
-| B8 | `Screen.kt` dead code (QW12 / M10) | `ui/navigation/Screen.kt` exists but `MainActivity` `NavHost` uses string literals — minimal-arch path: delete |
+| Id | Title | Status |
+|----|-------|--------|
+| B1 | Test packages still `com.happypuppy.span` (QW1) | DONE — moved to `com.deltatime`; instrumented assertion now expects `com.deltatime` |
+| B2 | `parseColor` catches base `Exception` (QW3) | DONE — narrowed to `IllegalArgumentException` (`TrackerRepository.kt:244`) |
+| B3 | `lifecycle-runtime-ktx` duplicate (QW5) | DONE — dropped lib, alias, version entry from `libs.versions.toml` and `app/build.gradle.kts` |
+| B4 | DAO providers missing `@Singleton` (QW6) | DONE — `@Singleton` added to `provideTrackerDao` / `provideTimestampRecordDao` |
+| B5 | `material-icons-extended` pinned outside BOM (QW7) | DONE — `version.ref` removed; BOM now manages |
+| B6 | KSP `2.3.3` vs Kotlin `2.3.20` (QW8) | VERIFIED — clean `assembleDebug` + `test` against current pair; no warning, no failure. Audit advice was stale. No action. |
+| B7 | `exportSchema = false` (QW9) | DONE — `exportSchema = true`; `ksp.arg("room.schemaLocation", "$projectDir/schemas")`; `app/schemas/.../1.json` committed |
+| B8 | `Screen.kt` dead code (QW12 / M10) | DONE — file deleted; `kotlinx-serialization` plugin + dep also dropped (only consumer was Screen.kt) |
 
 #### C. A11y gaps
 

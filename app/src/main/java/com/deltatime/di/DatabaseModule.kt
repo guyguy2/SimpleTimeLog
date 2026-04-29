@@ -28,11 +28,13 @@ object DatabaseModule {
     }
 
     @Provides
+    @Singleton
     fun provideTrackerDao(database: DeltaTimeDatabase): TrackerDao {
         return database.trackerDao()
     }
 
     @Provides
+    @Singleton
     fun provideTimestampRecordDao(database: DeltaTimeDatabase): TimestampRecordDao {
         return database.timestampRecordDao()
     }

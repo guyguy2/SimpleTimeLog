@@ -2,7 +2,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
@@ -38,6 +37,12 @@ android {
     }
 }
 
+// Export Room schemas to source-controlled JSON so future schema bumps
+// can ship a Migration with a known-good "from" snapshot.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     // Compose BOM
     implementation(platform(libs.androidx.compose.bom))
@@ -55,9 +60,6 @@ dependencies {
     // Navigation
     implementation(libs.navigation.compose)
 
-    // Kotlin Serialization (for Nav3 keys)
-    implementation(libs.kotlinx.serialization.json)
-
     // Room
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
@@ -74,7 +76,6 @@ dependencies {
     // Lifecycle
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
 
     // Testing
     testImplementation(libs.junit)

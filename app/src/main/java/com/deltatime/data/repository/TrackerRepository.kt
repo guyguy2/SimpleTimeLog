@@ -241,7 +241,7 @@ class TrackerRepository @Inject constructor(
     private fun parseColor(hex: String): Color? {
         return try {
             Color(android.graphics.Color.parseColor(hex))
-        } catch (e: Exception) {
+        } catch (e: IllegalArgumentException) {
             null
         }
     }
