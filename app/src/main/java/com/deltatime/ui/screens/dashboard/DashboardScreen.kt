@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -65,7 +66,7 @@ fun DashboardScreen(
         }
     ) { padding ->
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.padding(padding)
         ) {
@@ -284,19 +285,32 @@ fun ActivityBarChart(trackers: List<Tracker>) {
                                 size = Size(barWidth.coerceAtLeast(4f), size.height),
                                 cornerRadius = CornerRadius(4.dp.toPx())
                             )
-                            // Draw count text at end of bar
+
                             val countText = tracker.totalRecords.toString()
                             val measuredText = textMeasurer.measure(
                                 text = countText,
                                 style = countStyle
                             )
-                            val textX = barWidth + 6.dp.toPx()
+                            val padPx = 6.dp.toPx()
                             val textY = (size.height - measuredText.size.height) / 2f
-                            if (textX + measuredText.size.width <= size.width) {
+                            val outsideTextX = barWidth + padPx
+                            val outsideFits = outsideTextX + measuredText.size.width <= size.width
+
+                            if (outsideFits) {
                                 drawText(
                                     textLayoutResult = measuredText,
                                     color = onSurfaceVariant,
-                                    topLeft = Offset(textX, textY)
+                                    topLeft = Offset(outsideTextX, textY)
+                                )
+                            } else {
+                                // Bar fills the row — render the count inside the bar with
+                                // contrasting color so it stays readable.
+                                val insideTextX = barWidth - measuredText.size.width - padPx
+                                val onBarColor = if (barColor.luminance() > 0.5f) Color.Black else Color.White
+                                drawText(
+                                    textLayoutResult = measuredText,
+                                    color = onBarColor,
+                                    topLeft = Offset(insideTextX.coerceAtLeast(padPx), textY)
                                 )
                             }
                         }

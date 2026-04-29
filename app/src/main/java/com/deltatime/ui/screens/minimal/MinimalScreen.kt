@@ -200,6 +200,51 @@ fun MinimalScreen(
                                         }
                                     }
                                 }
+
+                                // Stat line: surface a single tasteful summary so the screen has data.
+                                if (tracker.totalRecords > 0) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    val statText = buildString {
+                                        if (tracker.lastDelta != null) {
+                                            append("Last ")
+                                            append(formatDuration(tracker.lastDelta))
+                                        }
+                                        if (tracker.averageDelta != null) {
+                                            if (isNotEmpty()) append("  ·  ")
+                                            append("Avg ")
+                                            append(formatDuration(tracker.averageDelta))
+                                        }
+                                        if (tracker.todayRecords > 0) {
+                                            if (isNotEmpty()) append("  ·  ")
+                                            append("Today ")
+                                            append(tracker.todayRecords)
+                                        }
+                                    }
+                                    if (statText.isNotEmpty()) {
+                                        Text(
+                                            text = statText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                // Discoverability hint — appears only in Idle/Completed states
+                                // so the running view stays clean.
+                                if (tracker.state !is TrackerState.Running) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    val hintText = if (trackers.size > 1) {
+                                        "Tap to start  ·  Swipe ← → for next"
+                                    } else {
+                                        "Tap to start  ·  Long-press to add tracker"
+                                    }
+                                    Text(
+                                        text = hintText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            .copy(alpha = 0.7f)
+                                    )
+                                }
                             }
 
                             // Chevron indicator at bottom center

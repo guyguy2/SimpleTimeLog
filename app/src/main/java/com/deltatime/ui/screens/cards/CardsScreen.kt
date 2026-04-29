@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -97,7 +99,7 @@ fun CardsScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(trackers, key = { it.id }) { tracker ->
@@ -358,9 +360,10 @@ fun AddTrackerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    colorOptions.take(5).forEachIndexed { index, (hex, _) ->
+                    colorOptions.take(5).forEachIndexed { index, (hex, label) ->
                         ColorChip(
                             colorHex = hex,
+                            colorName = label,
                             isSelected = selectedColorIndex == index,
                             onClick = {
                                 selectedColorIndex = if (selectedColorIndex == index) -1 else index
@@ -372,9 +375,10 @@ fun AddTrackerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    colorOptions.drop(5).forEachIndexed { index, (hex, _) ->
+                    colorOptions.drop(5).forEachIndexed { index, (hex, label) ->
                         ColorChip(
                             colorHex = hex,
+                            colorName = label,
                             isSelected = selectedColorIndex == index + 5,
                             onClick = {
                                 selectedColorIndex = if (selectedColorIndex == index + 5) -1 else index + 5
@@ -406,6 +410,7 @@ fun AddTrackerDialog(
 @Composable
 fun ColorChip(
     colorHex: String,
+    colorName: String,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
@@ -415,6 +420,8 @@ fun ColorChip(
         MaterialTheme.colorScheme.primary
     }
 
+    val description = if (isSelected) "$colorName, selected" else colorName
+
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.small,
@@ -423,7 +430,9 @@ fun ColorChip(
             2.dp,
             MaterialTheme.colorScheme.primary
         ) else null,
-        modifier = Modifier.size(40.dp)
+        modifier = Modifier
+            .size(40.dp)
+            .semantics { contentDescription = description }
     ) {}
 }
 
@@ -682,9 +691,10 @@ fun EditTrackerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    colorOptions.take(5).forEachIndexed { index, (hex, _) ->
+                    colorOptions.take(5).forEachIndexed { index, (hex, label) ->
                         ColorChip(
                             colorHex = hex,
+                            colorName = label,
                             isSelected = selectedColorIndex == index,
                             onClick = {
                                 selectedColorIndex = if (selectedColorIndex == index) -1 else index
@@ -696,9 +706,10 @@ fun EditTrackerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    colorOptions.drop(5).forEachIndexed { index, (hex, _) ->
+                    colorOptions.drop(5).forEachIndexed { index, (hex, label) ->
                         ColorChip(
                             colorHex = hex,
+                            colorName = label,
                             isSelected = selectedColorIndex == index + 5,
                             onClick = {
                                 selectedColorIndex = if (selectedColorIndex == index + 5) -1 else index + 5

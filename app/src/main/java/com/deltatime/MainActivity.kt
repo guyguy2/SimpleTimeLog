@@ -1,5 +1,6 @@
 package com.deltatime
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,8 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -61,6 +64,19 @@ fun DeltaTimeApp() {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     var showThemeDialog by remember { mutableStateOf(false) }
+
+    // Sync system bar icon foregrounds with the resolved theme.
+    // enableEdgeToEdge() in onCreate() picks defaults that don't react to in-app theme changes.
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as Activity).window
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
 
     // Collect snackbar messages
     LaunchedEffect(Unit) {

@@ -54,7 +54,10 @@ fun GesturalScreen(
                 FloatingActionButton(
                     onClick = { showStopAllDialog = true }
                 ) {
-                    Icon(Icons.Rounded.StopCircle, contentDescription = "Stop all")
+                    Icon(
+                        imageVector = Icons.Rounded.StopCircle,
+                        contentDescription = "Stop all running trackers (${running.size})"
+                    )
                 }
             } else {
                 FloatingActionButton(
@@ -84,7 +87,7 @@ fun GesturalScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (running.isNotEmpty()) {

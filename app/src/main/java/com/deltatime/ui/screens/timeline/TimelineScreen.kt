@@ -34,6 +34,10 @@ import com.deltatime.ui.viewmodel.TrackerViewModel
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val SPINE_X = 24.dp
 private val SPINE_WIDTH = 2.dp
@@ -43,12 +47,19 @@ private val CONTENT_START = 56.dp
 
 private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
+private val recentDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val absoluteDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+
 private fun formatDayHeader(date: LocalDate): String {
     val today = LocalDate.now()
-    return when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
+    val daysAgo = ChronoUnit.DAYS.between(date, today).toInt()
+    return when {
+        daysAgo == 0 -> "Today"
+        daysAgo == 1 -> "Yesterday"
+        daysAgo in 2..6 -> "$daysAgo days ago · ${date.format(recentDateFormatter)}"
+        daysAgo in 7..30 -> "$daysAgo days ago · ${date.format(recentDateFormatter)}"
+        date.year == today.year -> date.format(recentDateFormatter)
+        else -> date.format(absoluteDateFormatter)
     }
 }
 
@@ -304,6 +315,19 @@ private fun EventContent(
             }
 
             if (isRunning) {
+                var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(event.record.id) {
+                    while (true) {
+                        currentTimeMs = System.currentTimeMillis()
+                        delay(1.seconds)
+                    }
+                }
+                val elapsedMs = currentTimeMs - event.record.startTimestamp.toEpochMilli()
+                Text(
+                    text = formatDuration(elapsedMs.milliseconds),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
                 RunningBadge()
             }
         }

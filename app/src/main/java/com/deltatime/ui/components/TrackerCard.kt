@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,12 +47,13 @@ fun TrackerCard(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onLongClick
+                onLongClick = onLongClick,
+                onLongClickLabel = "Open tracker options"
             ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = elevation)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 8.dp, bottom = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -78,6 +80,7 @@ fun TrackerCard(
                 }
 
                 StateIndicatorBadge(state = tracker.state)
+                ToggleActionButton(state = tracker.state, onClick = onClick)
             }
 
             if (tracker.lastDelta != null || tracker.averageDelta != null) {
@@ -210,14 +213,50 @@ fun StateIndicatorBadge(state: TrackerState) {
     }
 }
 
+@Composable
+private fun ToggleActionButton(
+    state: TrackerState,
+    onClick: () -> Unit
+) {
+    val isRunning = state is TrackerState.Running
+    val icon = if (isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow
+    val description = if (isRunning) "Stop tracker" else "Start tracker"
+    val tint =
+        if (isRunning) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.primary
+
+    FilledIconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (isRunning) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.primaryContainer
+            },
+            contentColor = tint
+        ),
+        modifier = Modifier.padding(start = 8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description
+        )
+    }
+}
+
 fun formatDuration(duration: kotlin.time.Duration): String {
-    val hours = duration.inWholeHours
-    val minutes = duration.inWholeMinutes % 60
-    val seconds = duration.inWholeSeconds % 60
+    val days = duration.inWholeDays
+    val totalHours = duration.inWholeHours
+    val totalMinutes = duration.inWholeMinutes
+    val totalSeconds = duration.inWholeSeconds
+    val hoursOfDay = totalHours % 24
+    val minutesOfHour = totalMinutes % 60
+    val secondsOfMinute = totalSeconds % 60
 
     return when {
-        hours > 0 -> String.format("%d:%02d:%02d", hours, minutes, seconds)
-        minutes > 0 -> String.format("%d:%02d", minutes, seconds)
-        else -> String.format("0:%02d", seconds)
+        days > 0 -> "${days}d ${hoursOfDay}h"
+        totalHours > 0 -> String.format("%d:%02d:%02dh", totalHours, minutesOfHour, secondsOfMinute)
+        totalMinutes > 0 -> String.format("%d:%02dm", totalMinutes, secondsOfMinute)
+        else -> "${secondsOfMinute}s"
     }
 }
