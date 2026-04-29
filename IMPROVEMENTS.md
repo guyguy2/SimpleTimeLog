@@ -1,5 +1,44 @@
 # DeltaTime - Codebase Improvement Report
 
+## 0. Status (last updated 2026-04-28)
+
+This section tracks which items in this report have been resolved. The body of the report below is preserved verbatim for reference; resolved items are also marked inline with `[DONE]`.
+
+### Resolved
+
+All 13 §15.6 P0 UX/UI items shipped in commit `4652cb8`:
+
+| Ref | Title | Notes |
+|-----|-------|-------|
+| C-1 | Status bar icons unreadable in light theme | `MainActivity.kt` `WindowCompat.getInsetsController(...).isAppearanceLightStatusBars = !darkTheme` inside `SideEffect` |
+| C-2 / GS-2 | Duration overflow for long sessions | `formatDuration()` in `TrackerCard.kt` now emits `Nd Hh` for ≥24h and unit-suffixed forms below |
+| C-3 / QW11 | ColorChip a11y | `ColorChip` now takes a `colorName` and exposes it via `Modifier.semantics { contentDescription = ... }` |
+| C-4 | FAB occludes last list item | Cards / Dashboard / Gestural `LazyColumn`s use `bottom = 96.dp` content padding (Timeline already had 88dp) |
+| CD-1 / GS-3 | Card has no visible play/stop affordance | `TrackerCard` renders a `FilledIconButton` (Play/Stop) beside the state badge |
+| CD-2 | `0:01` ambiguous units | Same `formatDuration` rewrite — sub-hour values render as `Ns` / `M:SSm` |
+| TL-1 / TL-4 | Timeline date headers absolute only | `formatDayHeader` adds `Today` / `Yesterday` / `N days ago` / weekday |
+| TL-2 | Timeline running events hide elapsed time | New `LaunchedEffect` ticker on running rows, shows live `formatDuration` |
+| MN-1 | Minimal: no discoverable interaction | Hint line under status pill: `Tap to start · Swipe ← → for next` |
+| MN-2 | Minimal: no statistics surfaced | `Last … · Avg … · Today N` line under the pill |
+| DB-1 | ActivityBarChart hides count for largest tracker | Count rendered inside the bar with luminance-aware contrast color when outside placement doesn't fit |
+| GS-1 | Stop FAB ambiguous | `contentDescription = "Stop all running trackers (N)"`; FAB already swaps to "Add tracker" when nothing is running |
+
+Quick-Wins also resolved as a side effect:
+- **QW10** (`onLongClickLabel`) — added on `TrackerCard.combinedClickable`.
+- **QW11** (`ColorChip.contentDescription`) — covered by C-3.
+
+### Outstanding
+
+Everything in §1–14 not listed above remains open. In particular, the **§14 Summary of P0 Issues** is unaffected by the §15 work:
+
+1. Domain models still import `androidx.compose.ui.graphics.Color` (M1) — not done.
+2. Average calculation still capped at 10 records via `getCompletedRecords` default (M5 / L1) — not done.
+3. ViewModel `launch` blocks still lack `try/catch` (M4) — not done.
+
+§15 P1/P2 items (C-5..C-13, CD-3..CD-8, TL-3..TL-8, MN-3..MN-7, DB-2..DB-7, GS-4..GS-7) are also still open.
+
+---
+
 ## 1. Project Overview
 
 DeltaTime is a single-module Android app that measures elapsed time between discrete tap events, letting users track recurring activities (runs, commutes, waits). The tech stack is Kotlin 2.3.20, Jetpack Compose (BOM 2026.03.01), Material 3, Room 2.8.4, Hilt 2.59.2, DataStore 1.2.1, Navigation Compose 2.9.7 (string-based routes), and Kotlin Serialization 1.10.0. The project is a single `:app` module containing data, domain, and UI packages co-located in the same Gradle module, with no KMP targets. It is an early-stage, single-developer project that has a solid foundation but needs several correctness, completeness, and maintainability improvements before it is production-ready.
@@ -328,8 +367,8 @@ Actually, reviewing the theme code more carefully: `MainActivity.kt:58-62` passe
 | QW7 | Fix `material-icons-extended` to use BOM-managed version (remove `version.ref`) | P2 | S |
 | QW8 | Fix KSP version in `libs.versions.toml` to match Kotlin version (`2.3.20-x.x.x`) | P0 | S |
 | QW9 | Set `exportSchema = true` on `DeltaTimeDatabase` and configure schema export directory in build file | P1 | S |
-| QW10 | Add `onLongClickLabel` to `TrackerCard.combinedClickable` | P2 | S |
-| QW11 | Add `contentDescription` to `ColorChip` surfaces in `CardsScreen.kt` | P2 | S |
+| QW10 | Add `onLongClickLabel` to `TrackerCard.combinedClickable` | P2 | S | [DONE] `4652cb8` |
+| QW11 | Add `contentDescription` to `ColorChip` surfaces in `CardsScreen.kt` | P2 | S | [DONE] `4652cb8` |
 | QW12 | Delete or wire in `ui/navigation/Screen.kt` (currently dead code) | P1 | S |
 
 ### Medium Refactors (M - half to one day)
@@ -383,13 +422,13 @@ This section *complements* §4 (presentation), §10 (perf), §11 (security/theme
 
 ### 15.0 Shared chrome (across all tabs)
 
-**C-1 [P0] Status bar icons unreadable in light theme.** `MainActivity.kt:38` calls `enableEdgeToEdge()` but no `SystemBarStyle` is configured for the light scheme, so the system status bar keeps light-on-light icons (clock, wifi, battery near-invisible against the pinkish-purple tonal background). Visible top of every light screenshot, e.g. `04-cards-light.png`, `04-dashboard-light.png`. Fix: pass `SystemBarStyle.auto(...)` to `enableEdgeToEdge` and read `darkTheme` to choose foregrounds — or use `WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme` after the theme resolves.
+**C-1 [P0] [DONE] Status bar icons unreadable in light theme.** `MainActivity.kt:38` calls `enableEdgeToEdge()` but no `SystemBarStyle` is configured for the light scheme, so the system status bar keeps light-on-light icons (clock, wifi, battery near-invisible against the pinkish-purple tonal background). Visible top of every light screenshot, e.g. `04-cards-light.png`, `04-dashboard-light.png`. Fix: pass `SystemBarStyle.auto(...)` to `enableEdgeToEdge` and read `darkTheme` to choose foregrounds — or use `WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme` after the theme resolves.
 
-**C-2 [P0] Duration formatting overflows silently for long sessions.** Running pill on Cards reads `Running 3657:13:36` (152 days, 9 hours); Gestural shows the same number even more prominently as the focal element of the running card. `formatDuration()` in `TrackerCard.kt:213-222` returns `H:MM:SS` with no day unit and no width clamp. The colon-separated hours can grow to 5+ digits and crowd surrounding labels. See `02-cards-populated-dark.png`, `02-gestural-populated-dark.png`. Fix: when total ≥ 24h, format as `Nd Hh` (e.g. `152d 9h`); otherwise keep `H:MM:SS`. Apply consistently to `GesturalScreen.kt`, `MinimalScreen.kt`, `TimelineScreen.kt`, and the running pill in `TrackerCard.kt`.
+**C-2 [P0] [DONE] Duration formatting overflows silently for long sessions.** Running pill on Cards reads `Running 3657:13:36` (152 days, 9 hours); Gestural shows the same number even more prominently as the focal element of the running card. `formatDuration()` in `TrackerCard.kt:213-222` returns `H:MM:SS` with no day unit and no width clamp. The colon-separated hours can grow to 5+ digits and crowd surrounding labels. See `02-cards-populated-dark.png`, `02-gestural-populated-dark.png`. Fix: when total ≥ 24h, format as `Nd Hh` (e.g. `152d 9h`); otherwise keep `H:MM:SS`. Apply consistently to `GesturalScreen.kt`, `MinimalScreen.kt`, `TimelineScreen.kt`, and the running pill in `TrackerCard.kt`.
 
-**C-3 [P0] Color chips in Add Tracker dialog have no `contentDescription`.** Layout dump of `06-add-dialog.json` shows ten clickable `Surface` nodes with no `text` and no `content-desc`. TalkBack users cannot identify or pick a color. See `06-add-dialog-custom.png`, where the chips render as nameless squares. File: `CardsScreen.kt:406-428`. Confirms §12 finding code-side; this entry is the live evidence. Fix: `Modifier.semantics { contentDescription = colorName }` plus a visible color-name tooltip on long-press.
+**C-3 [P0] [DONE] Color chips in Add Tracker dialog have no `contentDescription`.** Layout dump of `06-add-dialog.json` shows ten clickable `Surface` nodes with no `text` and no `content-desc`. TalkBack users cannot identify or pick a color. See `06-add-dialog-custom.png`, where the chips render as nameless squares. File: `CardsScreen.kt:406-428`. Confirms §12 finding code-side; this entry is the live evidence. Fix: `Modifier.semantics { contentDescription = colorName }` plus a visible color-name tooltip on long-press.
 
-**C-4 [P0] FAB occludes the last item of every list-based tab.** The shared FAB sits at ≈(964, 1948) on the 1080x2400 viewport — directly over content rows. Visible in `02-dashboard-populated-dark.png` (clips the second tracker card under "Trackers"), `02-timeline-populated-dark.png` (clips the right column of the bottom-most timeline rows), and `04-cards-light.png` (acceptable here only because list is short). Fix: add `contentPadding = PaddingValues(bottom = 88.dp)` to every `LazyColumn` rendering tracker/event content. `Scaffold` only inserts top/bottom-bar insets; FAB padding must be added explicitly.
+**C-4 [P0] [DONE] FAB occludes the last item of every list-based tab.** The shared FAB sits at ≈(964, 1948) on the 1080x2400 viewport — directly over content rows. Visible in `02-dashboard-populated-dark.png` (clips the second tracker card under "Trackers"), `02-timeline-populated-dark.png` (clips the right column of the bottom-most timeline rows), and `04-cards-light.png` (acceptable here only because list is short). Fix: add `contentPadding = PaddingValues(bottom = 88.dp)` to every `LazyColumn` rendering tracker/event content. `Scaffold` only inserts top/bottom-bar insets; FAB padding must be added explicitly.
 
 **C-5 [P1] Nested bottom sheets stack visually instead of replacing.** Long-press on a tracker card opens `TrackerManagementSheet`. Tapping "View history" inside that sheet opens `RecordHistorySheet` *on top of* the management sheet — `08-record-history-sheet.png` shows both visible at once with the management sheet dimmed but still occupying the upper half of the screen. Result is dual-sheet confusion. Fix: dismiss `TrackerManagementSheet` *before* opening `RecordHistorySheet`. Files: `CardsScreen.kt:432+` for the sheet host, `TrackerManagementSheet.kt` for the "View history" action.
 
@@ -415,9 +454,9 @@ This section *complements* §4 (presentation), §10 (perf), §11 (security/theme
 
 The flagship variant. Each tracker is a Material card showing name, status pill, last delta, average, and record counts. A FAB expands into preset shortcuts (Custom, Wait, Run, Commute) plus an `X` close button.
 
-**CD-1 [P0] Tap on a card silently starts/stops the tracker — no visible affordance.** Verified by tapping the "Wait" card: status flipped from `Completed` to `Running 0:02` with no preview, no confirmation, no play/stop icon hint (`09-card-tap-action.png`). Compare with the Gestural tab, which makes this explicit ("Swipe right to start"). Cards tab gives no clue that the whole card is a tap target. New users will discover this by accident or not at all. File: `TrackerCard.kt:47-50` (`combinedClickable`). Fix: render an explicit play/stop `IconButton` at the right edge of the card (replacing the static status pill on hover/state), OR add a small "Tap to start" caption when state is Idle/Completed.
+**CD-1 [P0] [DONE] Tap on a card silently starts/stops the tracker — no visible affordance.** Verified by tapping the "Wait" card: status flipped from `Completed` to `Running 0:02` with no preview, no confirmation, no play/stop icon hint (`09-card-tap-action.png`). Compare with the Gestural tab, which makes this explicit ("Swipe right to start"). Cards tab gives no clue that the whole card is a tap target. New users will discover this by accident or not at all. File: `TrackerCard.kt:47-50` (`combinedClickable`). Fix: render an explicit play/stop `IconButton` at the right edge of the card (replacing the static status pill on hover/state), OR add a small "Tap to start" caption when state is Idle/Completed.
 
-**CD-2 [P0] "Last 0:01" / "Average 0:01" units ambiguous.** `02-cards-populated-dark.png` shows two trackers both displaying `0:01` and `0:01` — one means 1 second, one means 1 minute, indistinguishable. `formatDuration` in `TrackerCard.kt:213-222` outputs `M:SS` or `H:MM:SS` depending on magnitude with no unit suffix. Fix: append explicit suffix (`0:01s`, `0:01m`, `0:01h`) or use `Duration.toComponents` with words for sub-minute (`< 1 min` / `42s`).
+**CD-2 [P0] [DONE] "Last 0:01" / "Average 0:01" units ambiguous.** `02-cards-populated-dark.png` shows two trackers both displaying `0:01` and `0:01` — one means 1 second, one means 1 minute, indistinguishable. `formatDuration` in `TrackerCard.kt:213-222` outputs `M:SS` or `H:MM:SS` depending on magnitude with no unit suffix. Fix: append explicit suffix (`0:01s`, `0:01m`, `0:01h`) or use `Duration.toComponents` with words for sub-minute (`< 1 min` / `42s`).
 
 **CD-3 [P1] FAB-expanded preset menu has no visual hierarchy between "Custom..." and presets.** `05-fab-expanded.json` confirms four equal-weight items (Custom..., Wait, Run, Commute) plus a close icon. Custom is a different action class (opens a dialog) than the presets (one-tap-and-start). Fix: separate Custom with a divider or move it to the very bottom; or replace with two distinct FABs (small-FAB for Custom, large-FAB for presets).
 
@@ -437,9 +476,9 @@ The flagship variant. Each tracker is a Material card showing name, status pill,
 
 Vertical rail, day-grouped, one row per record with `start - end` and delta.
 
-**TL-1 [P0] Date headers absolute only — no relative dates.** `02-timeline-populated-dark.png` shows `Mar 28, 2026` and `Nov 27, 2025` as raw dates. Today is 2026-04-28 (per session context); "Mar 28, 2026" is *one month ago* but the heading gives no clue. For a recency-focused timing app this kills scan-ability. Fix: prepend `Today` / `Yesterday` / `N days ago` / `Last week` for the most recent ~30 days; show ISO date for older.
+**TL-1 [P0] [DONE] Date headers absolute only — no relative dates.** `02-timeline-populated-dark.png` shows `Mar 28, 2026` and `Nov 27, 2025` as raw dates. Today is 2026-04-28 (per session context); "Mar 28, 2026" is *one month ago* but the heading gives no clue. For a recency-focused timing app this kills scan-ability. Fix: prepend `Today` / `Yesterday` / `N days ago` / `Last week` for the most recent ~30 days; show ISO date for older.
 
-**TL-2 [P0] Running event shows no live elapsed time.** The "Test" running record displays only `13:16` start time and a `Running` pill. Cards tab live-ticks the running tracker; Timeline does not. Inconsistent and silently hides the most actionable number. File: timeline event row composable in `TimelineScreen.kt`. Fix: collect the same `tickerFlow` used in `TrackerCard.kt:137-142` and append `· 1h 23m elapsed`.
+**TL-2 [P0] [DONE] Running event shows no live elapsed time.** The "Test" running record displays only `13:16` start time and a `Running` pill. Cards tab live-ticks the running tracker; Timeline does not. Inconsistent and silently hides the most actionable number. File: timeline event row composable in `TimelineScreen.kt`. Fix: collect the same `tickerFlow` used in `TrackerCard.kt:137-142` and append `· 1h 23m elapsed`.
 
 **TL-3 [P1] `19:20 - 19:20` redundant when same minute.** `02-timeline-populated-dark.png` shows `19:20  -  19:20  0:01` — the dash and end time add zero info; a 1-second event between identical minute starts/ends. Render as `19:20  ·  0:01s`. When `endTimestamp` is in a different minute or hour, show the range; otherwise collapse.
 
@@ -459,9 +498,9 @@ Vertical rail, day-grouped, one row per record with `start - end` and delta.
 
 Centered stopwatch icon, tracker name, status pill, page indicator dots, up-chevron at bottom.
 
-**MN-1 [P0] No discoverable interaction surface.** `02-minimal-populated-dark.png` and `04-minimal-light.png` both show the same composition with no visible CTA. The intended interactions appear to be: swipe horizontally to switch tracker, swipe up (chevron) for something, long-press anywhere to open Add — but none are labeled. From `MinimalScreen.kt:142` the long-press triggers the add dialog with `bounded = false` ripple. Result: a first-time user sees a static decorative screen with no way to act. Fix: a tiny single line under the status pill: "Tap to start · Swipe → for next" (or a hint that auto-fades after first use).
+**MN-1 [P0] [DONE] No discoverable interaction surface.** `02-minimal-populated-dark.png` and `04-minimal-light.png` both show the same composition with no visible CTA. The intended interactions appear to be: swipe horizontally to switch tracker, swipe up (chevron) for something, long-press anywhere to open Add — but none are labeled. From `MinimalScreen.kt:142` the long-press triggers the add dialog with `bounded = false` ripple. Result: a first-time user sees a static decorative screen with no way to act. Fix: a tiny single line under the status pill: "Tap to start · Swipe → for next" (or a hint that auto-fades after first use).
 
-**MN-2 [P0] Tracker statistics absent — the "minimal" framing dropped the most important number.** No last delta, no average, no record count, no today count. The user opens Minimal expecting to see "the one number" cleanly; instead they see nothing. Fix: add a single tasteful stat below the status pill — e.g. `Last: 1s` or `Today: 4 · Avg: 1s`. Stay minimal but informative.
+**MN-2 [P0] [DONE] Tracker statistics absent — the "minimal" framing dropped the most important number.** No last delta, no average, no record count, no today count. The user opens Minimal expecting to see "the one number" cleanly; instead they see nothing. Fix: add a single tasteful stat below the status pill — e.g. `Last: 1s` or `Today: 4 · Avg: 1s`. Stay minimal but informative.
 
 **MN-3 [P1] Page indicator dots low contrast.** Three small dots (~8dp each) at bottom — selected dot blue, unselected near-invisible (especially in light mode, `04-minimal-light.png`). Fix: bump unselected dot to `surfaceVariant` and selected to `primary` with 1.6× scale.
 
@@ -479,7 +518,7 @@ Centered stopwatch icon, tracker name, status pill, page indicator dots, up-chev
 
 Big "Dashboard" H1, three stat cards (Today / All Time / Average), an "Activity" bar chart per tracker, a "Trackers" list.
 
-**DB-1 [P0] ActivityBarChart hides the count for the longest-running tracker.** `02-dashboard-populated-dark.png` shows `Wait: 2`, `test 2: 8`, but the `Test` bar (26 records, ~71% of total) reaches the right edge with no number visible — the count is rendered to the right of the bar and clipped when the bar fills the row. The most important data point is invisible. File: `DashboardScreen.kt:238`. Fix: render the count inside the bar (right-aligned, on top of the bar fill) when the bar is wide enough; otherwise outside.
+**DB-1 [P0] [DONE] ActivityBarChart hides the count for the longest-running tracker.** `02-dashboard-populated-dark.png` shows `Wait: 2`, `test 2: 8`, but the `Test` bar (26 records, ~71% of total) reaches the right edge with no number visible — the count is rendered to the right of the bar and clipped when the bar fills the row. The most important data point is invisible. File: `DashboardScreen.kt:238`. Fix: render the count inside the bar (right-aligned, on top of the bar fill) when the bar is wide enough; otherwise outside.
 
 **DB-2 [P1] "Dashboard" H1 duplicates the bottom-nav label.** Big bold "Dashboard" title takes ~150dp at the top of `02-dashboard-populated-dark.png` — repeating context the user already has from the active tab. Either drop it, fold it into the top app bar (`TopAppBar(title = { Text("Dashboard") })` swapping based on current route), or replace with a contextual subtitle like "Last 7 days".
 
@@ -499,9 +538,9 @@ Big "Dashboard" H1, three stat cards (Today / All Time / Average), an "Activity"
 
 Two grouped sections (`Running`, `Ready`). Each card shows name + record count + swipe hint. FAB shows a stop icon.
 
-**GS-1 [P0] FAB icon (stop square) action ambiguous.** `02-gestural-populated-dark.png` shows a circular FAB with a filled stop square. Without a label, the user doesn't know if it stops the running tracker, all running trackers, or does something else. Layout dump shows no `content-desc` on the FAB. File: `GesturalScreen.kt`. Fix: set `contentDescription = "Stop all trackers"` (matching the `stopAll()` ViewModel method, `TrackerViewModel.kt:143-150`), and hide the FAB when no tracker is running.
+**GS-1 [P0] [DONE] FAB icon (stop square) action ambiguous.** `02-gestural-populated-dark.png` shows a circular FAB with a filled stop square. Without a label, the user doesn't know if it stops the running tracker, all running trackers, or does something else. Layout dump shows no `content-desc` on the FAB. File: `GesturalScreen.kt`. Fix: set `contentDescription = "Stop all trackers"` (matching the `stopAll()` ViewModel method, `TrackerViewModel.kt:143-150`), and hide the FAB when no tracker is running.
 
-**GS-2 [P0] Running card timer overflows.** `02-gestural-populated-dark.png` and `04-gestural-light.png` both show `3657:10:36` as the FOCAL element of the running card. The number occupies the right half of the card and grows toward the row edge. Critical here because Gestural makes the live timer the hero. Confirms C-2. Fix as in C-2.
+**GS-2 [P0] [DONE] Running card timer overflows.** `02-gestural-populated-dark.png` and `04-gestural-light.png` both show `3657:10:36` as the FOCAL element of the running card. The number occupies the right half of the card and grows toward the row edge. Critical here because Gestural makes the live timer the hero. Confirms C-2. Fix as in C-2.
 
 **GS-3 [P1] "Swipe left to stop" / "Swipe right to start" hints — keep and propagate.** This is the strongest a11y/discoverability pattern in the entire app. Cards tab should adopt the same explicit-affordance approach (see CD-1).
 
@@ -519,21 +558,21 @@ Two grouped sections (`Running`, `Ready`). Each card shows name + record count +
 
 Ranked top issues across the audit. Items already covered code-side in §1-14 are referenced inline; this is the runtime-evidence list.
 
-| # | Tab | Severity | Title |
-|---|------|----------|-------|
-| 1 | Cards | P0 | CD-1 Tap on card silently starts/stops with no visible affordance |
-| 2 | Cards | P0 | CD-2 `0:01` ambiguous — no unit suffix on Last/Average |
-| 3 | Shared | P0 | C-1 Status bar icons unreadable in light theme |
-| 4 | Shared | P0 | C-2 Duration overflows (`3657:13:36`) for long sessions |
-| 5 | Shared | P0 | C-3 Color chips have no `contentDescription` (a11y) |
-| 6 | Shared | P0 | C-4 FAB occludes last item of every list-based tab |
-| 7 | Timeline | P0 | TL-1 Date headers absolute only, no relative ("Today") |
-| 8 | Timeline | P0 | TL-2 Running event hides live elapsed time |
-| 9 | Minimal | P0 | MN-1 No discoverable interaction surface |
-| 10 | Minimal | P0 | MN-2 No tracker statistics shown — minimal too minimal |
-| 11 | Dashboard | P0 | DB-1 ActivityBarChart hides the count for the largest tracker |
-| 12 | Gestural | P0 | GS-1 Stop FAB action ambiguous, no `contentDescription` |
-| 13 | Gestural | P0 | GS-2 Running card timer overflows in focal position |
+| # | Tab | Severity | Title | Status |
+|---|------|----------|-------|--------|
+| 1 | Cards | P0 | CD-1 Tap on card silently starts/stops with no visible affordance | [DONE] `4652cb8` |
+| 2 | Cards | P0 | CD-2 `0:01` ambiguous — no unit suffix on Last/Average | [DONE] `4652cb8` |
+| 3 | Shared | P0 | C-1 Status bar icons unreadable in light theme | [DONE] `4652cb8` |
+| 4 | Shared | P0 | C-2 Duration overflows (`3657:13:36`) for long sessions | [DONE] `4652cb8` |
+| 5 | Shared | P0 | C-3 Color chips have no `contentDescription` (a11y) | [DONE] `4652cb8` |
+| 6 | Shared | P0 | C-4 FAB occludes last item of every list-based tab | [DONE] `4652cb8` |
+| 7 | Timeline | P0 | TL-1 Date headers absolute only, no relative ("Today") | [DONE] `4652cb8` |
+| 8 | Timeline | P0 | TL-2 Running event hides live elapsed time | [DONE] `4652cb8` |
+| 9 | Minimal | P0 | MN-1 No discoverable interaction surface | [DONE] `4652cb8` |
+| 10 | Minimal | P0 | MN-2 No tracker statistics shown — minimal too minimal | [DONE] `4652cb8` |
+| 11 | Dashboard | P0 | DB-1 ActivityBarChart hides the count for the largest tracker | [DONE] `4652cb8` |
+| 12 | Gestural | P0 | GS-1 Stop FAB action ambiguous, no `contentDescription` | [DONE] `4652cb8` |
+| 13 | Gestural | P0 | GS-2 Running card timer overflows in focal position | [DONE] `4652cb8` |
 
 ### 15.7 Positives worth preserving
 
