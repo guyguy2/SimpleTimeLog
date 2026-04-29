@@ -132,6 +132,23 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | G1 | R8 disabled (L4) | `app/build.gradle.kts:27` `isMinifyEnabled = false` |
 | G2 | `allowBackup="true"` with empty rules | `AndroidManifest.xml:8`, `res/xml/backup_rules.xml` only contains placeholder |
 
+#### P. Product direction — kill live-ticking running displays (added 2026-04-29)
+
+User-stated intent: this app's purpose is **start timestamp + end timestamp + delta**. It is not a stopwatch and should not display a second-by-second elapsed counter while a tracker is running. The current per-tracker `LaunchedEffect { while (true) { delay(1.seconds); currentTime = ... } }` loops are CPU/battery waste for the actual product.
+
+| Id | Title | Evidence |
+|----|-------|----------|
+| P1 | Drop live ticker in `TrackerCard` running pill | `TrackerCard.kt:153-176` `while (true) { delay(1.seconds) }` driving "Running 8:48:37h" — replace with static "Running" or "Running since HH:mm" |
+| P2 | Drop live ticker on `TimelineScreen` running events | `TimelineScreen.kt:371-378` (this was added by §15 TL-2 fix; the new direction supersedes that fix — remove the ticker; show "Running since HH:mm" instead of live elapsed) |
+| P3 | Drop live ticker in `MinimalScreen` running state | `MinimalScreen.kt:126-197` |
+| P4 | Drop live ticker in `GesturalScreen` running cards | `GesturalScreen.kt:299-351` |
+| P5 | Audit any remaining `LaunchedEffect`/`while (true)`/`delay(1.seconds)` couplings | grep across `app/src/main/java/com/deltatime` to confirm nothing else recomputes elapsed-since-start on a per-second cadence |
+
+**Inverts these previously-shipped §15 items** — call out in the change PR so the regression isn't surprising:
+- **TL-2** ("Timeline running event hides live elapsed time") — was fixed by adding the very ticker P2 now removes.
+- **C-2 / GS-2** (duration overflow `3657:13:36`) — the formatting fix (`Nd Hh`) still applies to last-delta and average display, but no longer needs to handle a live-ticking value because the running display becomes static.
+- **MN-2** ("No tracker statistics surfaced" in Minimal) — the "live elapsed when running" portion of that fix goes away; the static `Last … · Avg … · Today N` line stays.
+
 #### H. §15 deferred (feature add or design call)
 
 | Id | Title |
@@ -151,10 +168,13 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 
 User picked: **B first** (build hygiene), **minimal architecture refactor** (only A3 + E11 + E14), **prune irrelevant items** (done above). Execution order:
 
-1. **B1–B8** — small, parallelizable fixes; verify build green per chunk.
-2. **A1 + E14** — SQL aggregate average + dedup state derivation.
-3. **A2** — wrap ViewModel `launch` blocks with `try/catch` + error `_userMessage`.
-4. **A3 + E11** — move domain to `colorHex: String?`; extract `parseColorHex` util.
+1. **B1–B8** — DONE in commit `1a0e8e7`.
+2. **A1 + E14** — DONE in commit `3db8d41`.
+3. **A2** — DONE in commit `11f790b`.
+4. **A3 + E11** — DONE in commit `8d6d0cc`.
+5. **P (new, 2026-04-29)** — kill live-ticking running displays per product direction. Inverts TL-2 / part of MN-2; flag in PR.
+
+C, D, E (rest), F, G, H queued for future chunks. Recommend `/clear` before tackling them.
 
 C, D, E (rest), F, G, H queued for future chunks.
 
