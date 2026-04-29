@@ -1,5 +1,6 @@
 package com.deltatime.ui.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.deltatime.data.repository.ThemeMode
@@ -10,6 +11,7 @@ import com.deltatime.domain.model.TimestampRecord
 import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,22 @@ class TrackerViewModel @Inject constructor(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage = _userMessage.receiveAsFlow()
 
+    // Wrap a repository/persistence call so any thrown exception surfaces as
+    // a snackbar instead of silently cancelling the launch coroutine.
+    // CancellationException is rethrown so structured concurrency stays intact.
+    private fun safeLaunch(errorMessage: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, errorMessage, e)
+                _userMessage.send(errorMessage)
+            }
+        }
+    }
+
     val themeMode: StateFlow<ThemeMode> = themePreferencesRepository.themeMode
         .stateIn(
             scope = viewModelScope,
@@ -35,10 +53,8 @@ class TrackerViewModel @Inject constructor(
             initialValue = ThemeMode.SYSTEM
         )
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch {
-            themePreferencesRepository.setThemeMode(mode)
-        }
+    fun setThemeMode(mode: ThemeMode) = safeLaunch("Failed to save theme preference") {
+        themePreferencesRepository.setThemeMode(mode)
     }
 
     val trackers: StateFlow<List<Tracker>> = repository.getAllTrackers()
@@ -55,98 +71,75 @@ class TrackerViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
-    fun createTracker(name: String, emoji: String? = null, colorHex: String? = null) {
-        viewModelScope.launch {
+    fun createTracker(name: String, emoji: String? = null, colorHex: String? = null) =
+        safeLaunch("Failed to create \"$name\"") {
             repository.createTracker(name, emoji, colorHex)
             _userMessage.send("Created \"$name\"")
         }
-    }
 
-    fun createAndStart(name: String, emoji: String? = null, colorHex: String? = null) {
-        viewModelScope.launch {
+    fun createAndStart(name: String, emoji: String? = null, colorHex: String? = null) =
+        safeLaunch("Failed to create and start \"$name\"") {
             val trackerId = repository.createTracker(name, emoji, colorHex)
             repository.startTracker(trackerId)
             _userMessage.send("Created and started \"$name\"")
         }
+
+    fun toggleTracker(trackerId: Long) = safeLaunch("Failed to toggle tracker") {
+        repository.toggleTracker(trackerId)
     }
 
-    fun toggleTracker(trackerId: Long) {
-        viewModelScope.launch {
-            repository.toggleTracker(trackerId)
-        }
+    fun startTracker(trackerId: Long) = safeLaunch("Failed to start tracker") {
+        repository.startTracker(trackerId)
     }
 
-    fun startTracker(trackerId: Long) {
-        viewModelScope.launch {
-            repository.startTracker(trackerId)
-        }
-    }
-
-    fun stopTracker(trackerId: Long) {
-        viewModelScope.launch {
-            repository.stopTracker(trackerId)
-        }
+    fun stopTracker(trackerId: Long) = safeLaunch("Failed to stop tracker") {
+        repository.stopTracker(trackerId)
     }
 
     fun getRecordsForTracker(trackerId: Long): Flow<List<TimestampRecord>> {
         return repository.getRecordsForTracker(trackerId)
     }
 
-    fun deleteRecord(recordId: Long) {
-        viewModelScope.launch {
-            repository.deleteRecord(recordId)
-            _userMessage.send("Record deleted")
-        }
+    fun deleteRecord(recordId: Long) = safeLaunch("Failed to delete record") {
+        repository.deleteRecord(recordId)
+        _userMessage.send("Record deleted")
     }
 
-    fun addNoteToLastRecord(trackerId: Long, note: String) {
-        viewModelScope.launch {
-            repository.updateLastRecordNote(trackerId, note)
-            _userMessage.send("Note added")
-        }
+    fun addNoteToLastRecord(trackerId: Long, note: String) = safeLaunch("Failed to add note") {
+        repository.updateLastRecordNote(trackerId, note)
+        _userMessage.send("Note added")
     }
 
-    fun deleteTracker(trackerId: Long) {
-        viewModelScope.launch {
-            val tracker = trackers.value.find { it.id == trackerId }
-            repository.deleteTracker(trackerId)
-            _userMessage.send("Deleted \"${tracker?.name ?: "tracker"}\"")
-        }
+    fun deleteTracker(trackerId: Long) = safeLaunch("Failed to delete tracker") {
+        val tracker = trackers.value.find { it.id == trackerId }
+        repository.deleteTracker(trackerId)
+        _userMessage.send("Deleted \"${tracker?.name ?: "tracker"}\"")
     }
 
-    fun updateTracker(trackerId: Long, name: String, emoji: String?, colorHex: String?) {
-        viewModelScope.launch {
+    fun updateTracker(trackerId: Long, name: String, emoji: String?, colorHex: String?) =
+        safeLaunch("Failed to update \"$name\"") {
             repository.updateTracker(trackerId, name, emoji, colorHex)
             _userMessage.send("Updated \"$name\"")
         }
-    }
 
-    fun archiveTracker(trackerId: Long) {
-        viewModelScope.launch {
-            val tracker = trackers.value.find { it.id == trackerId }
-            repository.archiveTracker(trackerId)
-            _userMessage.send("Archived \"${tracker?.name ?: "tracker"}\"")
-        }
+    fun archiveTracker(trackerId: Long) = safeLaunch("Failed to archive tracker") {
+        val tracker = trackers.value.find { it.id == trackerId }
+        repository.archiveTracker(trackerId)
+        _userMessage.send("Archived \"${tracker?.name ?: "tracker"}\"")
     }
 
     fun startMostRecent() {
-        viewModelScope.launch {
-            val mostRecent = trackers.value.firstOrNull()
-            mostRecent?.let {
-                startTracker(it.id)
-            }
-        }
+        val mostRecent = trackers.value.firstOrNull() ?: return
+        startTracker(mostRecent.id)
     }
 
-    fun stopAll() {
-        viewModelScope.launch {
-            val count = trackers.value.count { it.state is TrackerState.Running }
-            trackers.value.forEach { tracker ->
-                if (tracker.state is TrackerState.Running) {
-                    repository.stopTracker(tracker.id)
-                }
-            }
-            _userMessage.send("Stopped $count tracker(s)")
-        }
+    fun stopAll() = safeLaunch("Failed to stop trackers") {
+        val running = trackers.value.filter { it.state is TrackerState.Running }
+        running.forEach { repository.stopTracker(it.id) }
+        _userMessage.send("Stopped ${running.size} tracker(s)")
+    }
+
+    private companion object {
+        const val TAG = "TrackerViewModel"
     }
 }

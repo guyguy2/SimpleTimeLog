@@ -69,7 +69,7 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | Id | Title | Status |
 |----|-------|--------|
 | A1 | Average capped at 10 records (M5 / L1) | DONE — investigation revealed the cap only ever fired in `Repository.getTrackerById`, which had no callers (dead code). Deleted that method; removed `limit = 10` default from `TimestampRecordDao.getCompletedRecords` (sole remaining caller `updateLastRecordNote` already passes `limit = 1`). Hardened average computation against all-null `deltaDurationMs`. |
-| A2 | ViewModel zero error handling (M4) | NOT_DONE — 13 `viewModelScope.launch` blocks in `TrackerViewModel.kt`, none wrapped |
+| A2 | ViewModel zero error handling (M4) | DONE — introduced `safeLaunch(errorMessage, block)` helper that catches non-Cancellation exceptions, logs via `android.util.Log`, and emits the contextual error to `_userMessage`. All 13 launch sites refactored. `CancellationException` is rethrown so structured concurrency stays intact. |
 | A3 | Domain imports Compose `Color` (M1) | NOT_DONE — `Tracker.kt:3,11`, `TimelineEvent.kt:4` |
 
 #### B. Build hygiene quick wins — **all done** (commit pending)
