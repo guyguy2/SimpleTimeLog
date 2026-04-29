@@ -129,7 +129,7 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 
 | Id | Title | Status |
 |----|-------|--------|
-| G1 | R8 disabled (L4) | Outstanding — `app/build.gradle.kts:27` still `isMinifyEnabled = false`. Deferred to its own chunk; needs Hilt/Room ProGuard rules + release-build smoke verification. |
+| G1 | R8 disabled (L4) | DONE — `release { isMinifyEnabled = true; isShrinkResources = true }`. Hilt's consumer ProGuard rules and Room's auto-keep cover the generated DAOs / `_HiltModules` / activity injectors with no extra rules in `proguard-rules.pro`. `<activity tools:ignore="Instantiatable">` was added to suppress a known false-positive `lintVitalRelease` check that fires when Hilt rewrites `MainActivity`'s superclass to a KSP-generated `Hilt_MainActivity`. Smoke-verified by signing the release APK with the debug keystore (`apksigner`), installing on the connected emulator, and confirming `MainActivity` displays in 349 ms with the Cards tab fully populated and no logcat errors. APK size 20.8 MB → 1.77 MB. |
 | G2 | `allowBackup="true"` with empty rules | DONE — `backup_rules.xml` and `data_extraction_rules.xml` now have explicit `<include>` entries for the actual on-disk filenames (Room db `deltatime_database` + `-shm` / `-wal` siblings, DataStore file `datastore/settings.preferences_pb`). `<cloud-backup>` and `<device-transfer>` both populated. `allowBackup` left `true` (data is non-sensitive timing). `assembleDebug` BUILD SUCCESSFUL. |
 
 #### P. Product direction — kill live-ticking running displays (added 2026-04-29) — **all done**
@@ -179,8 +179,9 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 7. **F1 + F2 + F3 (pure-fn) + G2** — DONE in commit `758b68e`. Test deps wired (`coroutines-test` / `turbine` / `mockk` / `hilt-android-testing` + `kspAndroidTest`); 16 JVM unit tests for `formatDuration` + `formatStartTime`; explicit Auto Backup / D2D include rules for the Room db (`deltatime_database`) and DataStore file (`datastore/settings.preferences_pb`).
 8. **E1 + E8 + E9 + E10 + E13** — DONE in commit `8ab75a1`. `ThemeMode` moved to `domain/model`; per-tracker race serialised behind `TrackerRepository.toggleMutex`; new `TimestampRecordDao.stopAllRunning` SQL update lets `stopAll()` issue a single transactional write; `ThemePreferencesRepository` now receives an injected `DataStore<Preferences>` instead of a raw `Context`; `getRecordsForTracker` is cached per-id via `shareIn`. Build + 16 unit tests pass.
 9. **E2** — DONE in commit `8be9476`. Extracted `TrackerFormDialog` from the duplicate Add/Edit dialogs; lifted the color palette to a top-level `TRACKER_COLOR_OPTIONS` constant; `ColorChipGrid` helper renders the 5×2 chip grid once. `AddTrackerDialog` / `EditTrackerDialog` survive as thin wrappers so the 5 callsites are unchanged. Build + 16 unit tests pass.
+10. **G1** — DONE (this commit). R8 minification + resource shrinking enabled for release builds. Smoke-tested by signing with debug keystore and installing on the emulator: launch in 349 ms, Cards tab renders fully, no logcat errors. APK 20.8 MB → 1.77 MB. Manifest gets `tools:ignore="Instantiatable"` on the `<activity>` to suppress a `lintVitalRelease` false positive caused by Hilt's KSP-generated superclass.
 
-D1, E3/E4/E7, F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), G1 (R8), H queued. Recommend `/clear` before tackling.
+D1, E3/E4/E7, F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), H queued. Recommend `/clear` before tackling.
 
 ---
 
