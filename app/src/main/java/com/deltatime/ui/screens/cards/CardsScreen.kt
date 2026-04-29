@@ -15,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -309,6 +311,10 @@ private val TRACKER_COLOR_OPTIONS: List<Pair<String, String>> = listOf(
     "#FF5722" to "Deep Orange"
 )
 
+private val EMOJI_OPTIONS: List<String> = listOf(
+    "🏃", "🚶", "🚗", "☕", "💧", "🍽", "💊", "📚", "💼", "🛏", "🚿", "🧘"
+)
+
 @Composable
 fun AddTrackerDialog(
     onDismiss: () -> Unit,
@@ -373,10 +379,21 @@ private fun TrackerFormDialog(
                     ),
                     modifier = Modifier.focusRequester(nameFocusRequester)
                 )
+                Text(
+                    text = "Emoji (optional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                EmojiChipStrip(
+                    selected = emoji.takeIf { it.isNotBlank() },
+                    onSelect = { picked ->
+                        emoji = if (emoji == picked) "" else (picked ?: "")
+                    }
+                )
                 OutlinedTextField(
                     value = emoji,
                     onValueChange = { emoji = it },
-                    label = { Text("Emoji (optional)") },
+                    label = { Text("Custom emoji") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitIfValid() }),
@@ -411,6 +428,28 @@ private fun TrackerFormDialog(
             }
         }
     )
+}
+
+@Composable
+private fun EmojiChipStrip(
+    selected: String?,
+    onSelect: (String?) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        EMOJI_OPTIONS.forEach { glyph ->
+            val isSelected = selected == glyph
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(if (isSelected) null else glyph) },
+                label = { Text(glyph, style = MaterialTheme.typography.titleMedium) }
+            )
+        }
+    }
 }
 
 @Composable

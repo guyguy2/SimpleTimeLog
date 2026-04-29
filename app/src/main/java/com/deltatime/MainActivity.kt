@@ -71,6 +71,12 @@ fun DeltaTimeApp() {
     }
     var showThemeDialog by remember { mutableStateOf(false) }
 
+    // App-bar subtitle: "N running · M today" derived from the shared trackers StateFlow.
+    val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val runningCount = trackers.count { it.state is com.deltatime.domain.model.TrackerState.Running }
+    val todayCount = trackers.sumOf { it.todayRecords }
+    val appBarSubtitle = "$runningCount running · $todayCount today"
+
     // Sync system bar icon foregrounds with the resolved theme.
     // enableEdgeToEdge() in onCreate() picks defaults that don't react to in-app theme changes.
     val view = LocalView.current
@@ -112,7 +118,16 @@ fun DeltaTimeApp() {
         },
         topBar = {
             TopAppBar(
-                title = { Text("DeltaTime") },
+                title = {
+                    Column {
+                        Text("DeltaTime")
+                        Text(
+                            text = appBarSubtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showThemeDialog = true }) {
                         Icon(
