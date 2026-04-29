@@ -1,8 +1,23 @@
 # DeltaTime - Codebase Improvement Report
 
-## 0. Status (last updated 2026-04-29)
+## 0. Status (last updated 2026-04-29, re-audited 2026-04-29 PM)
 
 This section tracks which items in this report have been resolved. The body of the report below is preserved verbatim for reference; resolved items are also marked inline with `[DONE]`.
+
+**§16 added 2026-04-29** — merged in the earlier UX recommendations doc (originally `UX_IMPROVEMENTS.md`, audit 2025-11-27). That file has been removed; its contents now live in §16 below.
+
+**`plan.md` removed 2026-04-29** — described an aspirational Navigation3 + Material 3 Expressive architecture that was never adopted (actual app uses Navigation Compose + standard Material 3). §2 line 204 of this report still references it as historical prose; treat as a frozen reference. CLAUDE.md's "Important Notes" section also mentions plan.md and is now stale on that point.
+
+### Re-audit 2026-04-29 PM — outstanding items verified
+
+Spot-checked each "Outstanding" item below against the current source tree. After the re-audit, three items shipped (TL-7, DB-6, GS-6 — see step 15 below). Remaining outstanding:
+
+- **C-10** Material You dynamic palette — `Theme.kt:38` already opts into dynamic surface colors (`Build.VERSION.SDK_INT >= S` → `dynamicLightColorScheme/dynamicDarkColorScheme`), but the *tracker accent palette* is still a hardcoded 10-pair list at `CardsScreen.kt:301` (`TRACKER_COLOR_OPTIONS`). The C-10 finding refers to the latter — still outstanding.
+- **CD-6 / CD-8 / MN-5** — design/feature work not yet attempted.
+- **GS-5** instrumented swipe test — `app/src/androidTest/java/com/deltatime/` still contains only `ExampleInstrumentedTest.kt`. No Compose UI test rule, no swipe gesture coverage.
+- **F3 leftovers** — no `Robolectric` dep, no `HiltTestRunner` subclass anywhere in `app/src`. Pure-JVM tests cover mappers/ViewModel/format utils but `parseColorHex` (which calls `android.graphics.Color.parseColor`) is still untested.
+- **§16 UX item 13** (empty-state illustrations) and **#14** (NavigationRail / WindowSizeClass adaptive layout) — no code presence; no `currentWindowAdaptiveInfo` / `NavigationRail` / `WindowSizeClass` references in the project.
+- **§16 UX item 20** animated number counters — still missing; no `Animatable<Float>` driving a numeric `Text` value anywhere in the screens.
 
 ### Resolved
 
@@ -160,11 +175,11 @@ Shared `formatStartTime(Instant)` util added at `ui/util/TimeFormat.kt` (uses `H
 | C-10 | Material You dynamic palette (also subsumes §11 hardcoded hex) | Outstanding |
 | CD-6 | ~250dp empty space above first Cards card (design call) | Outstanding |
 | CD-8 | Multi-select for batch archive/delete | Outstanding |
-| TL-7 | Tracker filter chip row above timeline | Outstanding |
+| TL-7 | Tracker filter chip row above timeline | DONE — `LazyRow` of `FilterChip`s above the timeline content (`TimelineScreen.kt`); state lifted into `TimelineScreen` as a `Set<Long>`. "All" chip clears the selection. Filtering happens client-side over the existing `timelineEvents` snapshot — no DAO change. Caption updates to `Timeline · N of M filtered` when a filter is active. Stale ids prune themselves via `LaunchedEffect` keyed on the active tracker set. Smoke-tested on emulator: 4 trackers → tap "Commute" → 6 records → 3 events filtered. |
 | MN-5 | Minimal vertical balance (design call) | Outstanding |
-| DB-6 | Time-range selector (7D / 30D / All) on Dashboard | Outstanding |
+| DB-6 | Time-range selector (7D / 30D / All) on Dashboard | DONE — `SingleChoiceSegmentedButtonRow` rendered between the summary cards and the Activity bar chart. New private enum `DashboardRange` (Week=7D / Month=30D / All) carries the cutoff in millis. The chart's per-tracker counts come from a `Map<Long, Int>` computed client-side from the `timelineEvents` snapshot; All-time falls back to `Tracker.totalRecords`. Empty-range state: the chart is replaced with a "No activity in this range" Card. Only the Activity chart is filtered — Today / All-Time / Average summary cards stay literal to avoid surprise. Smoke-tested on emulator: tap 7D selects with check, bars unchanged for fresh data. |
 | GS-5 | Instrumented swipe-gesture test (depends on F1/F2) | Outstanding |
-| GS-6 | Swipe-to-archive / swipe-to-note in Gestural | Outstanding |
+| GS-6 | Swipe-to-archive / swipe-to-note in Gestural | DONE (archive only) — repurposed `SwipeToDismissBox` so idle rows accept both directions: right = start (existing), left = archive (new). Running rows still left = stop. `enableDismissFromEndToStart` always true; the LaunchedEffect routes `EndToStart` to `onArchive` when the row is idle and `onStop` when running. `SwipeBackground` paints orange + `Icons.Rounded.Archive` for the archive case (vs. red + Stop). Hint text on idle rows: `"Swipe right to start · left to archive"`. Snackbar undo deferred — relies on existing `archiveTracker` snackbar (`Archived "Wait"`); restoring from archive needs a `restoreTracker` repo method that doesn't exist yet. Smoke-tested on emulator: swipe-left on a Wait row → row disappears, snackbar `Archived "Wait"` fires. |
 
 ### Decided plan (2026-04-29)
 
@@ -184,8 +199,9 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 12. **F3 (TrackerViewModel coverage)** — DONE in commit `5e65e47`. New `TrackerViewModelTest` (17 cases) drives the ViewModel against mockk-faked `TrackerRepository` + `ThemePreferencesRepository` over a `StandardTestDispatcher` Main, with Turbine on `trackers` / `timelineEvents` / `themeMode` StateFlows and the `userMessage` channel. Covers snackbar emissions for every public mutation, the `safeLaunch` exception → snackbar path (with `mockkStatic(Log::class)` to neutralise the JNI `Log.e`), `startMostRecent` no-op + happy path, and `getRecordsForTracker` cache identity. **51 unit tests total** green via `:app:testDebugUnitTest`.
 13. **D1** — DONE in commit `34d5f42`. Stats moved into SQL: new `TrackerStatsRow` projection, `TimestampRecordDao.getTrackerStatsSnapshot(todayStart, todayEnd)` (`LEFT JOIN trackers ON timestamp_records GROUP BY t.id` with COUNT/AVG/correlated-subquery/SUM-CASE), and `observeRecordCount()` change-trigger Flow. `TrackerRepository.getAllTrackers()` no longer materialises every record on each emission. `mapTrackers` rewritten against `TrackerStatsRow`; old record-based mapper tests replaced with 13 new mapper tests + 2 `todayBoundsMs` tests (UTC + NY DST). **54 unit tests total** green. Smoke-tested debug APK on emulator — Cards renders 4 trackers with correct totals/today counts.
 14. **C-8 + C-9** — DONE in commit `b2df5bf`. C-8: `MainActivity` derives `runningCount` (count of `TrackerState.Running`) and `todayCount` (sum of `tracker.todayRecords`) from the existing `viewModel.trackers` StateFlow and renders them as a labelMedium subtitle in the `TopAppBar` title `Column`. C-9: extracted a horizontally-scrollable `EmojiChipStrip` of 12 `FilterChip` glyphs (🏃/🚶/🚗/☕/💧/🍽/💊/📚/💼/🛏/🚿/🧘) above the existing emoji TextField (relabelled "Custom emoji"); chip tap toggles `emoji`, custom input still possible for power users. Smoke-tested on emulator — both surfaces render correctly. 54 unit tests still green.
+15. **TL-7 + DB-6 + GS-6** — DONE (this commit). TL-7: `LazyRow` of `FilterChip`s above the timeline, multi-select state lifted into `TimelineScreen`, client-side filter over `timelineEvents`, caption updates to `Timeline · N of M filtered`. DB-6: `SingleChoiceSegmentedButtonRow` with `7D/30D/All` between the summary cards and the Activity chart, per-tracker counts re-derived from `timelineEvents` for the selected window, "No activity in this range" empty state. GS-6: idle rows now route `EndToStart` swipe to `archiveTracker` (orange background + `Icons.Rounded.Archive`) instead of being inert; running rows still go `Stop`. Hint text updated to `Swipe right to start · left to archive`. Build + 54 unit tests pass; smoke-tested all three surfaces on Pixel_8_API_34 emulator (Timeline filtered 6→3 records, Dashboard 7D selected, Gestural archive snackbar fired).
 
-E3/E4/E7, F (`parseColorHex` Robolectric, custom HiltTestRunner), remaining H items queued. Recommend `/clear` before tackling.
+E3/E4/E7, F (`parseColorHex` Robolectric, custom HiltTestRunner), remaining H items (C-10 / CD-6 / CD-8 / MN-5 / GS-5) and §16 UX leftovers (#13 / #14 / #20) queued. Recommend `/clear` before tackling.
 
 ---
 
@@ -731,4 +747,152 @@ Ranked top issues across the audit. Items already covered code-side in §1-14 ar
 - FAB-expanded preset menu (Custom / Wait / Run / Commute) is a fast on-ramp for repeat users — once discoverability per CD-3 is fixed.
 - Pulse-blink on the running pill (Cards) and live-ticker keep the feedback loop tight.
 - Dark-mode color theming is on the whole pleasant; light-mode dynamic-color tonal background is a nice surprise. The status-bar-icon bug (C-1) is the only material light-mode regression.
+
+---
+
+## 16. Earlier UX Improvement Recommendations (merged from UX_IMPROVEMENTS.md, original audit 2025-11-27)
+
+This section preserves the earlier UX recommendations document. Most items have been resolved; the few outstanding items are tracked here. **Note:** Item 3 (Live Timer Updates) was inverted by §P1-P5 (2026-04-29) — the per-tracker 1s tickers it added were removed because the product is delta-based, not stopwatch-based.
+
+### Critical Issues (Breaking User Flows)
+
+#### 1. ~~Inconsistent Tracker Creation Access~~ [DONE]
+- **Current State**: ~~Only Cards screen has FAB for creating trackers~~
+- All 5 screens now have FABs/creation mechanisms using shared AddTrackerDialog
+- **Affected Files**:
+  - `TimelineScreen.kt:18`
+  - `DashboardScreen.kt:19`
+  - `MinimalScreen.kt:23`
+  - `GesturalScreen.kt:20`
+
+#### 2. ~~No Tracker Management~~ [DONE]
+- Delete via TrackerManagementSheet (long-press bottom sheet) with confirmation dialog - DONE
+- Edit tracker via EditTrackerDialog (name, emoji, color) launched from management sheet - DONE
+- Archive tracker via management sheet, wired to existing archiveTracker DAO method - DONE
+- **Affected Files**: `CardsScreen.kt`, `TrackerRepository.kt`, `TrackerViewModel.kt`
+
+#### 3. ~~Missing Live Timer Updates~~ [DONE — LATER INVERTED by §P1-P5]
+- LaunchedEffect with 1s delay in TrackerCard, MinimalScreen, GesturalScreen
+- Showed live elapsed time in HH:MM:SS format via formatDuration()
+- **§P1-P5 (2026-04-29) removed these tickers** — product intent is start/end/delta, not stopwatch. Running displays now render `"Running since HH:mm"` static text.
+- **Affected Files**: `TrackerCard.kt`, `MinimalScreen.kt`, `GesturalScreen.kt`
+
+### High Priority (Usability)
+
+#### 4. ~~No Confirmation for Destructive Actions~~ [DONE]
+- AlertDialog for StopAll with running tracker count
+- Delete confirmation with data loss warning in TrackerManagementSheet
+- Swipe gestures snap back safely with haptic feedback
+- **Affected Files**: `GesturalScreen.kt:84`, `CardsScreen.kt`
+
+#### 5. ~~Empty States Lack Actionability~~ [DONE]
+- All screens have "Create your first tracker" FilledTonalButton in empty states
+- CardsScreen shows "No trackers yet. Tap + to create one!" with FAB menu
+
+#### 6. ~~No Swipe Gestures~~ [DONE]
+- SwipeToDismissBox in GesturalScreen with directional start/stop
+- Animated background with play/stop icons and haptic feedback
+- Hint text: "Swipe left to stop" / "Swipe right to start"
+
+#### 7. ~~Hidden Features~~ [DONE]
+- Color picker with 10 color options exposed in AddTrackerDialog - DONE
+- Notes input exposed via "Add note to last record" in TrackerManagementSheet - DONE
+- **Affected Files**: `CardsScreen.kt`, `TrackerRepository.kt`, `TrackerViewModel.kt`
+
+### Medium Priority (Polish)
+
+#### 8. ~~Navigation State Management~~ [DONE]
+- All tabs use consistent popUpTo/launchSingleTop/saveState/restoreState pattern
+- Refactored to data-driven tab list to eliminate duplication
+- **Affected Files**: `MainActivity.kt`
+
+#### 9. ~~Missing Accessibility Features~~ [DONE]
+- Haptic feedback in MinimalScreen, CardsScreen, GesturalScreen - DONE
+- Pager dots in MinimalScreen - DONE
+- State badge icons with Play/Pause/Check icons + colored text in TrackerCard - DONE
+- **Affected Files**: `MinimalScreen.kt`, `TrackerCard.kt`
+
+#### 10. ~~No Visual Feedback for Actions~~ [DONE]
+- SnackbarHost added to main app Scaffold with shared ViewModel event channel
+- Snackbar feedback for: create, delete, update, archive, stop all
+- All screens share single ViewModel instance for consistent event delivery
+- **Affected Files**: `MainActivity.kt`, `TrackerViewModel.kt`
+
+#### 11. ~~Limited Record Management~~ [DONE]
+- RecordHistorySheet accessible from TrackerManagementSheet "View history" option
+- Shows all records with timestamps, durations, notes, and running state
+- Delete individual records with confirmation dialog
+- **Affected Files**: `RecordHistorySheet.kt`, `CardsScreen.kt`, `TrackerViewModel.kt`, `TrackerRepository.kt`, `TimestampRecordDao.kt`
+
+#### 12. ~~Dashboard Horizontal Scroll~~ [DONE]
+- Replaced horizontalScroll Row with FlowRow so summary cards wrap on smaller screens
+- **Affected Files**: `DashboardScreen.kt`
+
+### Low Priority (Enhancement)
+
+#### 13. Better Empty State Illustrations [NOT DONE]
+- Text-only empty states, no illustrations or animations
+- **Recommendation**: Use more engaging empty states with illustrations or animations
+
+#### 14. Adaptive Layout [NOT DONE]
+- No NavigationRail, WindowSizeClass, or tablet-specific adaptations
+- **Recommendation**: Implement NavigationRail, two-pane layouts for tablets/foldables
+
+#### 15. ~~Theme and Personalization~~ [DONE]
+- Theme toggle (Light/Dark/System) via TopAppBar settings icon with radio dialog
+- DataStore-backed persistence via ThemePreferencesRepository
+- Dynamic theme icon changes based on current mode
+- **Affected Files**: `MainActivity.kt`, `ThemePreferencesRepository.kt`, `DatabaseModule.kt`, `TrackerViewModel.kt`
+
+#### 16. ~~Gesture Enhancements for Minimal Screen~~ [DONE]
+- Emoji scale pulse animation on state change in MinimalScreen
+- Swipe-to-dismiss with haptics in GesturalScreen
+- Pulse alpha animation for running trackers in CardsScreen
+
+#### 17. ~~Data Visualization~~ [DONE]
+- ActivityBarChart with animated bar widths in DashboardScreen
+- **Affected Files**: `DashboardScreen.kt`
+
+### Quick Wins
+
+#### 18. ~~Keyboard Handling~~ [DONE]
+- FocusRequester on name field with LaunchedEffect auto-focus
+- Keyboard navigation with KeyboardOptions and KeyboardActions
+- **Affected Files**: `CardsScreen.kt:89`
+
+#### 19. ~~Button Consistency~~ [DONE]
+- Empty-state CTAs standardized on FilledTonalButton across screens
+- Destructive dialog confirm buttons consistently use error color (Delete, Stop All)
+- **Affected Files**: `GesturalScreen.kt`
+
+#### 20. Animation Opportunities [PARTIAL]
+- AnimatedContent for state badge transitions in TrackerCard - DONE
+- FAB rotation, pulse alpha, scrim fade in CardsScreen - DONE
+- Color animations, emoji pulse in MinimalScreen - DONE
+- Bar chart animations, animateContentSize in DashboardScreen - DONE
+- Border color lerp, infinite transition in GesturalScreen - DONE
+- Running badge pulse in TimelineScreen - DONE
+- Animated number counters - NOT DONE
+- **Affected Files**: `TrackerCard.kt:25`, all screens
+
+### Implementation Priority
+
+1. **Phase 1** (Critical): Issues 1-3 - DONE (item 3 later inverted by §P1-P5)
+2. **Phase 2** (High): Issues 4-7 - DONE
+3. **Phase 3** (Polish): Issues 8-12 - DONE
+4. **Phase 4** (Enhancement): Issues 13-17 - MOSTLY DONE (13-14 not done)
+5. **Ongoing** (Quick Wins): Issues 18-20 - MOSTLY DONE (20 partial)
+
+### Status Summary (assessed 2026-03-29)
+
+- **Done (17):** 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19
+- **Partial (1):** 20
+- **Not done (2):** 13, 14
+
+### Notes
+
+- All screens share the same `TrackerViewModel` instance passed from DeltaTimeApp, ensuring cross-screen consistency
+- The five-tab structure is for A/B testing different UX approaches
+- Material 3 components are available but not fully utilized (adaptive components, expressive features)
+- DataStore preferences now available for future settings expansion
 

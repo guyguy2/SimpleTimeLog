@@ -12,7 +12,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.*
@@ -29,6 +31,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TimelineDayGroup
 import com.deltatime.domain.model.TimelineEvent
+import com.deltatime.domain.model.Tracker
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
 import com.deltatime.ui.screens.cards.TrackerManagementSheet
@@ -73,8 +76,27 @@ fun TimelineScreen(
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedTrackerId by remember { mutableStateOf<Long?>(null) }
+    var filterTrackerIds by remember { mutableStateOf(setOf<Long>()) }
 
-    val totalRecords = remember(dayGroups) { dayGroups.sumOf { it.events.size } }
+    // Drop filter ids that point at trackers that have since disappeared, so the
+    // chip row can't show stale selections after a delete.
+    val activeTrackerIds = remember(trackers) { trackers.map { it.id }.toSet() }
+    LaunchedEffect(activeTrackerIds, filterTrackerIds) {
+        val pruned = filterTrackerIds.filter { it in activeTrackerIds }.toSet()
+        if (pruned != filterTrackerIds) filterTrackerIds = pruned
+    }
+
+    val filteredGroups = remember(dayGroups, filterTrackerIds) {
+        if (filterTrackerIds.isEmpty()) {
+            dayGroups
+        } else {
+            dayGroups.mapNotNull { group ->
+                val kept = group.events.filter { it.record.trackerId in filterTrackerIds }
+                if (kept.isEmpty()) null else group.copy(events = kept)
+            }
+        }
+    }
+    val totalRecords = remember(filteredGroups) { filteredGroups.sumOf { it.events.size } }
 
     Scaffold(
         floatingActionButton = {
@@ -104,8 +126,14 @@ fun TimelineScreen(
                 }
             } else {
                 TimelineContent(
-                    dayGroups = dayGroups,
+                    dayGroups = filteredGroups,
                     totalRecords = totalRecords,
+                    trackers = trackers,
+                    selectedTrackerIds = filterTrackerIds,
+                    onToggleFilter = { id ->
+                        filterTrackerIds = if (id in filterTrackerIds) filterTrackerIds - id else filterTrackerIds + id
+                    },
+                    onClearFilter = { filterTrackerIds = emptySet() },
                     onRowTap = { trackerId -> selectedTrackerId = trackerId }
                 )
             }
@@ -158,6 +186,10 @@ fun TimelineScreen(
 private fun TimelineContent(
     dayGroups: List<TimelineDayGroup>,
     totalRecords: Int,
+    trackers: List<Tracker>,
+    selectedTrackerIds: Set<Long>,
+    onToggleFilter: (Long) -> Unit,
+    onClearFilter: () -> Unit,
     onRowTap: (Long) -> Unit
 ) {
     val spineColor = MaterialTheme.colorScheme.outlineVariant
@@ -180,12 +212,25 @@ private fun TimelineContent(
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "timeline_caption") {
+            val captionSuffix = if (selectedTrackerIds.isEmpty()) "records" else
+                "of ${dayGroups.sumOf { it.events.size }} filtered"
             Text(
-                text = "Timeline · $totalRecords records",
+                text = "Timeline · $totalRecords $captionSuffix",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = CONTENT_START, top = 8.dp, bottom = 8.dp, end = 16.dp)
             )
+        }
+
+        if (trackers.size > 1) {
+            item(key = "timeline_filter_chips") {
+                FilterChipRow(
+                    trackers = trackers,
+                    selectedIds = selectedTrackerIds,
+                    onToggle = onToggleFilter,
+                    onClear = onClearFilter
+                )
+            }
         }
 
         dayGroups.forEach { group ->
@@ -207,6 +252,53 @@ private fun TimelineContent(
                     onClick = { onRowTap(event.record.trackerId) }
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterChipRow(
+    trackers: List<Tracker>,
+    selectedIds: Set<Long>,
+    onToggle: (Long) -> Unit,
+    onClear: () -> Unit
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "filter_all") {
+            FilterChip(
+                selected = selectedIds.isEmpty(),
+                onClick = onClear,
+                label = { Text("All") }
+            )
+        }
+        items(trackers, key = { it.id }) { tracker ->
+            val dot = parseColorHex(tracker.colorHex)
+            FilterChip(
+                selected = tracker.id in selectedIds,
+                onClick = { onToggle(tracker.id) },
+                label = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (dot != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(dot, CircleShape)
+                                    .padding(end = 6.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        if (tracker.emoji != null) {
+                            Text(text = tracker.emoji, modifier = Modifier.padding(end = 4.dp))
+                        }
+                        Text(text = tracker.name)
+                    }
+                }
+            )
         }
     }
 }

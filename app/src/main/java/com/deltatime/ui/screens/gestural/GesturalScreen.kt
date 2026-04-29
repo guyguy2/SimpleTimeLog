@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
@@ -120,6 +121,7 @@ fun GesturalScreen(
                                 runningFraction = runningFraction,
                                 onStart = { viewModel.startTracker(tracker.id) },
                                 onStop = { viewModel.stopTracker(tracker.id) },
+                                onArchive = { viewModel.archiveTracker(tracker.id) },
                                 modifier = Modifier.animateItem()
                             )
                         }
@@ -142,6 +144,7 @@ fun GesturalScreen(
                                 runningFraction = runningFraction,
                                 onStart = { viewModel.startTracker(tracker.id) },
                                 onStop = { viewModel.stopTracker(tracker.id) },
+                                onArchive = { viewModel.archiveTracker(tracker.id) },
                                 modifier = Modifier.animateItem()
                             )
                         }
@@ -192,13 +195,18 @@ fun SwipeableTrackerRow(
     runningFraction: Float,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onArchive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isRunning = tracker.state is TrackerState.Running
     val haptics = LocalHapticFeedback.current
     val dismissState = rememberSwipeToDismissBoxState()
 
-    // Handle swipe completion: perform the action, trigger haptics, and reset
+    // Swipe routing:
+    //   - Running row: swipe right = start (no-op, already running); swipe left = stop.
+    //   - Idle row:    swipe right = start;                          swipe left = archive.
+    // Both directions stay enabled so the idle row gains a destructive shortcut
+    // (GS-6) without introducing a new gesture vocabulary.
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
@@ -209,10 +217,8 @@ fun SwipeableTrackerRow(
                 dismissState.snapTo(SwipeToDismissBoxValue.Settled)
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                if (isRunning) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onStop()
-                }
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (isRunning) onStop() else onArchive()
                 dismissState.snapTo(SwipeToDismissBoxValue.Settled)
             }
             SwipeToDismissBoxValue.Settled -> { /* no-op */ }
@@ -222,7 +228,7 @@ fun SwipeableTrackerRow(
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = !isRunning,
-        enableDismissFromEndToStart = isRunning,
+        enableDismissFromEndToStart = true,
         backgroundContent = {
             SwipeBackground(
                 dismissDirection = dismissState.dismissDirection,
@@ -243,7 +249,9 @@ private fun SwipeBackground(
 ) {
     val backgroundColor = when (dismissDirection) {
         SwipeToDismissBoxValue.StartToEnd -> Color(0xFF4CAF50) // green for start
-        SwipeToDismissBoxValue.EndToStart -> Color(0xFFF44336) // red for stop
+        SwipeToDismissBoxValue.EndToStart ->
+            if (isRunning) Color(0xFFF44336) // red for stop
+            else Color(0xFFFF9800)            // orange for archive (idle row)
         SwipeToDismissBoxValue.Settled -> Color.Transparent
     }
 
@@ -255,7 +263,7 @@ private fun SwipeBackground(
 
     val icon = when (dismissDirection) {
         SwipeToDismissBoxValue.StartToEnd -> Icons.Rounded.PlayArrow
-        SwipeToDismissBoxValue.EndToStart -> Icons.Rounded.Stop
+        SwipeToDismissBoxValue.EndToStart -> if (isRunning) Icons.Rounded.Stop else Icons.Rounded.Archive
         SwipeToDismissBoxValue.Settled -> null
     }
 
@@ -357,7 +365,8 @@ fun TrackerRowContent(
             // Hint text for swipe direction. Was alpha-0.6 onSurfaceVariant which
             // washed out in light mode — drop the alpha so the hint reads cleanly.
             Text(
-                text = if (isRunning) "Swipe left to stop" else "Swipe right to start",
+                text = if (isRunning) "Swipe left to stop"
+                else "Swipe right to start · left to archive",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)

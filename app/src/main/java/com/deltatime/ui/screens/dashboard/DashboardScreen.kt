@@ -48,8 +48,10 @@ fun DashboardScreen(
     viewModel: TrackerViewModel = hiltViewModel()
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val timelineEvents by viewModel.timelineEvents.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
     var expandedTrackerId by remember { mutableStateOf<Long?>(null) }
+    var chartRange by remember { mutableStateOf(DashboardRange.All) }
 
     val totalRecords = trackers.sumOf { it.totalRecords }
     val todayRecords = trackers.sumOf { it.todayRecords }
@@ -57,6 +59,28 @@ fun DashboardScreen(
     val overallAverage = if (averages.isNotEmpty()) {
         averages.reduce { acc, duration -> acc + duration } / averages.size
     } else null
+
+    // Per-tracker counts inside the selected window. Computed from the timeline
+    // snapshot so this stays a pure UI filter — the underlying Tracker.totalRecords
+    // is still the all-time count from the SQL aggregation.
+    val rangedCounts = remember(timelineEvents, chartRange) {
+        val cutoffMs = chartRange.cutoffMillis()
+        if (cutoffMs == null) {
+            // All-time: just use Tracker.totalRecords directly
+            null
+        } else {
+            buildMap<Long, Int> {
+                timelineEvents.forEach { group ->
+                    group.events.forEach { event ->
+                        val startMs = event.record.startTimestamp.toEpochMilli()
+                        if (startMs >= cutoffMs) {
+                            merge(event.record.trackerId, 1, Int::plus)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -107,11 +131,37 @@ fun DashboardScreen(
                 }
             }
 
-            // Bar chart - only show when there are trackers with records
-            val trackersWithRecords = trackers.filter { it.totalRecords > 0 }
-            if (trackersWithRecords.isNotEmpty()) {
-                item {
-                    ActivityBarChart(trackers = trackersWithRecords)
+            // Time-range segmented control + activity chart.
+            val trackersForChart = if (rangedCounts == null) {
+                trackers.filter { it.totalRecords > 0 }
+            } else {
+                trackers.filter { (rangedCounts[it.id] ?: 0) > 0 }
+            }
+            if (trackers.any { it.totalRecords > 0 }) {
+                item(key = "dashboard_range_selector") {
+                    DashboardRangeSelector(
+                        selected = chartRange,
+                        onSelect = { chartRange = it }
+                    )
+                }
+                if (trackersForChart.isNotEmpty()) {
+                    item(key = "dashboard_activity_chart") {
+                        ActivityBarChart(
+                            trackers = trackersForChart,
+                            rangedCounts = rangedCounts
+                        )
+                    }
+                } else {
+                    item(key = "dashboard_activity_empty") {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No activity in this range",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -222,8 +272,12 @@ fun SummaryCard(
 // -- Activity Bar Chart --
 
 @Composable
-fun ActivityBarChart(trackers: List<Tracker>) {
-    val maxRecords = trackers.maxOf { it.totalRecords }
+fun ActivityBarChart(
+    trackers: List<Tracker>,
+    rangedCounts: Map<Long, Int>? = null
+) {
+    val countFor: (Tracker) -> Int = { t -> rangedCounts?.get(t.id) ?: t.totalRecords }
+    val maxRecords = trackers.maxOf(countFor).coerceAtLeast(1)
 
     // Animate bars appearing
     var animationTriggered by remember { mutableStateOf(false) }
@@ -243,9 +297,8 @@ fun ActivityBarChart(trackers: List<Tracker>) {
 
             trackers.forEach { tracker ->
                 key(tracker.id) {
-                    val targetFraction = if (maxRecords > 0) {
-                        tracker.totalRecords.toFloat() / maxRecords.toFloat()
-                    } else 0f
+                    val rowCount = countFor(tracker)
+                    val targetFraction = rowCount.toFloat() / maxRecords.toFloat()
 
                     val animatedFraction by animateFloatAsState(
                         targetValue = if (animationTriggered) targetFraction else 0f,
@@ -289,7 +342,7 @@ fun ActivityBarChart(trackers: List<Tracker>) {
                                     cornerRadius = CornerRadius(4.dp.toPx())
                                 )
 
-                                val countText = tracker.totalRecords.toString()
+                                val countText = rowCount.toString()
                                 val measuredText = textMeasurer.measure(
                                     text = countText,
                                     style = countStyle
@@ -549,4 +602,36 @@ fun ExpandableTrackerRow(
 private sealed interface PerformanceInfo {
     data class Faster(val percent: Int) : PerformanceInfo
     data class Slower(val percent: Int) : PerformanceInfo
+}
+
+// -- Dashboard time range --
+
+private enum class DashboardRange(val label: String, private val days: Int?) {
+    Week("7D", 7),
+    Month("30D", 30),
+    All("All", null);
+
+    fun cutoffMillis(): Long? = days?.let {
+        System.currentTimeMillis() - it.toLong() * 24L * 60L * 60L * 1000L
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DashboardRangeSelector(
+    selected: DashboardRange,
+    onSelect: (DashboardRange) -> Unit
+) {
+    val options = DashboardRange.entries
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, range ->
+            SegmentedButton(
+                selected = range == selected,
+                onClick = { onSelect(range) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size)
+            ) {
+                Text(range.label)
+            }
+        }
+    }
 }
