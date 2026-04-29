@@ -33,6 +33,11 @@ This section tracks which items in this report have been resolved. The body of t
 | GS-7 | Layout shifts when last running tracker stops | Section headers use stable `key`s and `animateItem()` so Running header collapses smoothly into Ready |
 | C-12 | Theme dialog redundant Close button | Dropped `confirmButton`; selection already auto-dismisses, tap-outside / back still dismiss |
 | C-13 | Theme dialog dual semantic targets | `Column` wrapped in `selectableGroup()`; each row uses `Modifier.selectable(role = Role.RadioButton)`; `RadioButton(onClick = null)` so TalkBack announces a single target |
+| CD-7 | FAB BackHandler dismisses preset menu | Verified — already wired via `BackHandler(enabled = fabExpanded)` in `CardsScreen.kt` |
+| TL-4 | Day-of-week in timeline headers | Verified — `recentDateFormatter = "EEE, MMM d"` already in place (`TimelineScreen.kt`) |
+| MN-4 | Up-chevron has accessibility label | Verified — `contentDescription = "Show details" / "Hide details"` already on `IconButton` (`MinimalScreen.kt:262`) |
+| MN-6 | Minimal screen renders tracker emoji | Verified — `Text(tracker.emoji ?: "⏱", ...)` already at `MinimalScreen.kt:161`, falls back to stopwatch glyph when null |
+| DB-4 | FAB occludes second Trackers card | Verified — covered by C-4's 96dp `bottom` content padding on Dashboard `LazyColumn` |
 
 §15.6 reference table (already shipped, kept for context):
 
@@ -63,19 +68,22 @@ Everything in §1–14 not listed above remains open. In particular, the **§14 
 2. Average calculation still capped at 10 records via `getCompletedRecords` default (M5 / L1) — not done.
 3. ViewModel `launch` blocks still lack `try/catch` (M4) — not done.
 
-Remaining §15 items (deferred — bigger features or low-value polish):
+Remaining §15 items split into two buckets: **deferred** (real feature/refactor work pending a decision) and **verified done** (already in code, promoted to the Resolved table above for traceability).
 
-- **C-8** Top app bar subtitle — feature add, deferred.
-- **C-9** Emoji picker chip strip — feature add, deferred.
-- **C-10** Material You dynamic palette — bigger refactor, deferred.
-- **C-12 / C-13** Theme dialog "Close" button + dual semantic targets — [DONE] dropped redundant Close button (selection auto-dismiss; tap-outside / back still dismiss); Column now uses `selectableGroup()`, each row uses `Modifier.selectable(role = Role.RadioButton)` with `RadioButton(onClick = null)` so TalkBack announces a single radio target per row.
-- **CD-6 / CD-7 / CD-8** Cards spacing, FAB BackHandler (already in code via `BackHandler(enabled = fabExpanded)`), multi-select — deferred / verified.
-- **TL-4** Day-of-week in headers — already implemented (`recentDateFormatter = "EEE, MMM d"`).
-- **TL-7** Tracker filter chip row — feature add, deferred.
-- **MN-4 / MN-5 / MN-6** Chevron label (already wired with `contentDescription`), vertical balance, emoji-as-icon (already wired at `MinimalScreen.kt:161`) — verified or deferred.
-- **DB-4** FAB occludes second Trackers card — covered by C-4 (`bottom = 96.dp` content padding).
-- **DB-6** Time-range selector — feature add, deferred.
-- **GS-5 / GS-6** Swipe-gesture instrumented test, archive/note swipes — feature add, deferred.
+**Deferred — feature add or design call:**
+
+- **C-8** Top app bar subtitle ("N running · M today") — feature add.
+- **C-9** Emoji picker chip strip in Add/Edit dialog — feature add.
+- **C-10** Material You dynamic palette for color chips — bigger refactor (also relates to §11 hardcoded hex values).
+- **CD-6** ~250dp empty space above first Cards card — design call (filler strip vs. tighter padding).
+- **CD-8** Multi-select for batch archive/delete — feature add.
+- **TL-7** Tracker filter chip row above timeline — feature add.
+- **MN-5** Minimal screen vertical balance — design call (expand focal element vs. lift bottom controls).
+- **DB-6** Time-range selector (7D / 30D / All) on Dashboard — feature add.
+- **GS-5** Instrumented swipe-gesture test — testing infra, depends on §8 / §M6.
+- **GS-6** Swipe-to-archive / swipe-to-note in Gestural — feature add.
+
+**Verified done — no further code change required** (rows added to the Resolved table above): CD-7, TL-4, MN-4, MN-6, DB-4. C-12 / C-13 also resolved in commit `4c71b04`.
 
 ---
 
