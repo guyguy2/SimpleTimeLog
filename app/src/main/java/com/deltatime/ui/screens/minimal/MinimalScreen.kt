@@ -33,10 +33,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TrackerState
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
+import com.deltatime.ui.util.formatStartTime
 import com.deltatime.ui.viewmodel.TrackerViewModel
 import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -119,17 +118,6 @@ fun MinimalScreen(
                             label = "emoji_scale"
                         )
 
-                        // Live elapsed time for running state
-                        var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                        LaunchedEffect(isRunning) {
-                            if (isRunning) {
-                                while (true) {
-                                    delay(1.seconds)
-                                    currentTimeMs = System.currentTimeMillis()
-                                }
-                            }
-                        }
-
                         // History panel toggle
                         var showHistory by rememberSaveable { mutableStateOf(false) }
 
@@ -172,8 +160,8 @@ fun MinimalScreen(
                                 )
                                 Spacer(modifier = Modifier.height(24.dp))
 
-                                val stateText = when (tracker.state) {
-                                    is TrackerState.Running -> "Running"
+                                val stateText = when (val s = tracker.state) {
+                                    is TrackerState.Running -> "Running since ${formatStartTime(s.since)}"
                                     is TrackerState.Completed -> "Completed"
                                     TrackerState.Idle -> "Tap to start"
                                 }
@@ -182,23 +170,11 @@ fun MinimalScreen(
                                     color = animatedColor,
                                     shape = MaterialTheme.shapes.medium
                                 ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    Text(
+                                        text = stateText,
+                                        style = MaterialTheme.typography.titleMedium,
                                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-                                    ) {
-                                        Text(
-                                            text = stateText,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        // Show live elapsed time when running
-                                        if (tracker.state is TrackerState.Running) {
-                                            val elapsedMs = currentTimeMs - tracker.state.since.toEpochMilli()
-                                            Text(
-                                                text = formatDuration(elapsedMs.milliseconds),
-                                                style = MaterialTheme.typography.bodyLarge
-                                            )
-                                        }
-                                    }
+                                    )
                                 }
 
                                 // Stat line: surface a single tasteful summary so the screen has data.

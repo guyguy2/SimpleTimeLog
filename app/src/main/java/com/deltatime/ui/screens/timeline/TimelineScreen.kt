@@ -37,9 +37,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 private val SPINE_X = 24.dp
 // Spine and nodes were previously near-invisible at 2dp/12dp/10dp — bump for legibility.
@@ -366,19 +363,6 @@ private fun EventContent(
             }
 
             if (isRunning) {
-                var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(event.record.id) {
-                    while (true) {
-                        currentTimeMs = System.currentTimeMillis()
-                        delay(1.seconds)
-                    }
-                }
-                val elapsedMs = currentTimeMs - event.record.startTimestamp.toEpochMilli()
-                Text(
-                    text = formatDuration(elapsedMs.milliseconds),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
                 RunningBadge()
             }
         }

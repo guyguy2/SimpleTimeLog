@@ -26,10 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
-import kotlinx.coroutines.delay
-import java.time.Instant
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
+import com.deltatime.ui.util.formatStartTime
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -146,17 +143,6 @@ private fun StatChip(
 
 @Composable
 fun StateIndicatorBadge(state: TrackerState) {
-    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    LaunchedEffect(state) {
-        if (state is TrackerState.Running) {
-            while (true) {
-                delay(1.seconds)
-                currentTime = System.currentTimeMillis()
-            }
-        }
-    }
-
     val stateKey = when (state) {
         is TrackerState.Idle -> "idle"
         is TrackerState.Running -> "running"
@@ -171,10 +157,7 @@ fun StateIndicatorBadge(state: TrackerState) {
 
     val text = when (state) {
         is TrackerState.Idle -> "Idle"
-        is TrackerState.Running -> {
-            val elapsedMs = currentTime - state.since.toEpochMilli()
-            "Running ${formatDuration(elapsedMs.milliseconds)}"
-        }
+        is TrackerState.Running -> "Running since ${formatStartTime(state.since)}"
         is TrackerState.Completed -> "Completed"
     }
 

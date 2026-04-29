@@ -132,17 +132,19 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | G1 | R8 disabled (L4) | `app/build.gradle.kts:27` `isMinifyEnabled = false` |
 | G2 | `allowBackup="true"` with empty rules | `AndroidManifest.xml:8`, `res/xml/backup_rules.xml` only contains placeholder |
 
-#### P. Product direction — kill live-ticking running displays (added 2026-04-29)
+#### P. Product direction — kill live-ticking running displays (added 2026-04-29) — **all done**
 
-User-stated intent: this app's purpose is **start timestamp + end timestamp + delta**. It is not a stopwatch and should not display a second-by-second elapsed counter while a tracker is running. The current per-tracker `LaunchedEffect { while (true) { delay(1.seconds); currentTime = ... } }` loops are CPU/battery waste for the actual product.
+User-stated intent: this app's purpose is **start timestamp + end timestamp + delta**. It is not a stopwatch and should not display a second-by-second elapsed counter while a tracker is running. The per-tracker `LaunchedEffect { while (true) { delay(1.seconds); currentTime = ... } }` loops were CPU/battery waste for the actual product.
 
-| Id | Title | Evidence |
-|----|-------|----------|
-| P1 | Drop live ticker in `TrackerCard` running pill | `TrackerCard.kt:153-176` `while (true) { delay(1.seconds) }` driving "Running 8:48:37h" — replace with static "Running" or "Running since HH:mm" |
-| P2 | Drop live ticker on `TimelineScreen` running events | `TimelineScreen.kt:371-378` (this was added by §15 TL-2 fix; the new direction supersedes that fix — remove the ticker; show "Running since HH:mm" instead of live elapsed) |
-| P3 | Drop live ticker in `MinimalScreen` running state | `MinimalScreen.kt:126-197` |
-| P4 | Drop live ticker in `GesturalScreen` running cards | `GesturalScreen.kt:299-351` |
-| P5 | Audit any remaining `LaunchedEffect`/`while (true)`/`delay(1.seconds)` couplings | grep across `app/src/main/java/com/deltatime` to confirm nothing else recomputes elapsed-since-start on a per-second cadence |
+Shared `formatStartTime(Instant)` util added at `ui/util/TimeFormat.kt` (uses `HH:mm` wall-clock).
+
+| Id | Title | Status |
+|----|-------|--------|
+| P1 | Drop live ticker in `TrackerCard` running pill | DONE — `StateIndicatorBadge` now renders `"Running since HH:mm"` static text. Removed `currentTime` state, `LaunchedEffect(state)` ticker, and `kotlinx.coroutines.delay` / `kotlin.time` imports. |
+| P2 | Drop live ticker on `TimelineScreen` running events | DONE — running rows show only `startTime` + `RunningBadge`. The redundant live-elapsed `Text` and its ticker `LaunchedEffect` are gone. |
+| P3 | Drop live ticker in `MinimalScreen` running state | DONE — `stateText` for Running becomes `"Running since HH:mm"`. Dropped the live-elapsed sibling `Text` and the `currentTimeMs` ticker; pill collapses from `Column` back to a single `Text`. |
+| P4 | Drop live ticker in `GesturalScreen` running cards | DONE — running tracker row shows `"Running since HH:mm"` (bodyMedium). Removed `currentTime` ticker, `formatDuration` import, and `kotlin.time` / `delay` imports. |
+| P5 | Audit remaining 1s tickers | DONE — `rg "delay\(1\.seconds\)\|while \(true\)" app/src/main/java/com/deltatime` returns no matches; remaining `System.currentTimeMillis()` callsites are timestamp writes in `TrackerEntity` / `TrackerRepository.startRecord` / `stopRecord`, not display-side recomputation. |
 
 **Inverts these previously-shipped §15 items** — call out in the change PR so the regression isn't surprising:
 - **TL-2** ("Timeline running event hides live elapsed time") — was fixed by adding the very ticker P2 now removes.
@@ -172,11 +174,9 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 2. **A1 + E14** — DONE in commit `3db8d41`.
 3. **A2** — DONE in commit `11f790b`.
 4. **A3 + E11** — DONE in commit `8d6d0cc`.
-5. **P (new, 2026-04-29)** — kill live-ticking running displays per product direction. Inverts TL-2 / part of MN-2; flag in PR.
+5. **P1–P5** — DONE in commit pending. Inverts TL-2 / part of MN-2; flagged in commit body.
 
 C, D, E (rest), F, G, H queued for future chunks. Recommend `/clear` before tackling them.
-
-C, D, E (rest), F, G, H queued for future chunks.
 
 ---
 

@@ -30,12 +30,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
-import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
+import com.deltatime.ui.util.formatStartTime
 import com.deltatime.ui.viewmodel.TrackerViewModel
-import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -292,17 +289,6 @@ fun TrackerRowContent(
         Color.Transparent
     }
 
-    // Live elapsed time for running trackers
-    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isRunning) {
-        if (isRunning) {
-            while (true) {
-                delay(1.seconds)
-                currentTime = System.currentTimeMillis()
-            }
-        }
-    }
-
     val drawBorderModifier = if (isRunning) {
         Modifier.drawBehind {
             drawRect(
@@ -346,10 +332,9 @@ fun TrackerRowContent(
 
                 when (val state = tracker.state) {
                     is TrackerState.Running -> {
-                        val elapsedMs = currentTime - state.since.toEpochMilli()
                         Text(
-                            text = formatDuration(elapsedMs.milliseconds),
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = "Running since ${formatStartTime(state.since)}",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
