@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -161,6 +162,19 @@ private fun TimelineContent(
 ) {
     val spineColor = MaterialTheme.colorScheme.outlineVariant
 
+    // Hoisted above LazyColumn so RunningBadge alpha doesn't restart when rows
+    // recycle on scroll.
+    val infiniteTransition = rememberInfiniteTransition(label = "running_pulse")
+    val runningAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "running_alpha"
+    )
+
     LazyColumn(
         contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
         modifier = Modifier.fillMaxSize()
@@ -189,6 +203,7 @@ private fun TimelineContent(
                 TimelineEventRow(
                     event = event,
                     spineColor = spineColor,
+                    runningAlpha = runningAlpha,
                     onClick = { onRowTap(event.record.trackerId) }
                 )
             }
@@ -230,6 +245,7 @@ private fun DayHeader(
 private fun TimelineEventRow(
     event: TimelineEvent,
     spineColor: Color,
+    runningAlpha: Float,
     onClick: () -> Unit
 ) {
     val isRunning = event.record.endTimestamp == null
@@ -278,12 +294,13 @@ private fun TimelineEventRow(
                     )
                 }
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(start = CONTENT_START, end = 16.dp, top = 10.dp, bottom = 10.dp)
     ) {
         EventContent(
             event = event,
             isRunning = isRunning,
+            runningAlpha = runningAlpha,
             zone = zone
         )
     }
@@ -293,6 +310,7 @@ private fun TimelineEventRow(
 private fun EventContent(
     event: TimelineEvent,
     isRunning: Boolean,
+    runningAlpha: Float,
     zone: ZoneId
 ) {
     val startTime = remember(event.record.startTimestamp) {
@@ -363,7 +381,7 @@ private fun EventContent(
             }
 
             if (isRunning) {
-                RunningBadge()
+                RunningBadge(alpha = runningAlpha)
             }
         }
 
@@ -380,18 +398,7 @@ private fun EventContent(
 }
 
 @Composable
-private fun RunningBadge() {
-    val infiniteTransition = rememberInfiniteTransition(label = "running_pulse")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "running_alpha"
-    )
-
+private fun RunningBadge(alpha: Float) {
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha),
         shape = MaterialTheme.shapes.small

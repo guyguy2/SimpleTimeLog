@@ -12,9 +12,6 @@ interface TimestampRecordDao {
     @Query("SELECT * FROM timestamp_records WHERE trackerId = :trackerId AND endTimestamp IS NULL LIMIT 1")
     suspend fun getRunningRecord(trackerId: Long): TimestampRecordEntity?
 
-    @Query("SELECT * FROM timestamp_records WHERE endTimestamp IS NULL")
-    fun getAllRunningRecords(): Flow<List<TimestampRecordEntity>>
-
     @Query("SELECT * FROM timestamp_records ORDER BY startTimestamp DESC")
     fun getAllRecords(): Flow<List<TimestampRecordEntity>>
 

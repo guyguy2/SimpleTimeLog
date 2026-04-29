@@ -87,17 +87,17 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 
 #### C. A11y gaps
 
-| Id | Title | Evidence |
-|----|-------|----------|
-| C1 | `TimelineEventRow` `.clickable` without `Role.Button` | `TimelineScreen.kt:226` |
+| Id | Title | Status |
+|----|-------|--------|
+| C1 | `TimelineEventRow` `.clickable` without `Role.Button` | DONE — added `Modifier.clickable(role = Role.Button, …)` on the timeline row |
 
 #### D. Perf / scale
 
-| Id | Title | Evidence |
-|----|-------|----------|
-| D1 | `getAllTrackers()` loads all records into memory (L1, overlaps A1) | `TrackerRepository.kt:28-79` `combine()` re-runs every record on every emission |
-| D2 | `rememberInfiniteTransition` inside `LazyColumn` items | `CardsScreen.kt:108`, also `TimelineScreen.kt:399`, `GesturalScreen.kt:274` |
-| D3 | `ActivityBarChart` `forEach` no `key` | `DashboardScreen.kt:243` |
+| Id | Title | Status |
+|----|-------|--------|
+| D1 | `getAllTrackers()` loads all records into memory (L1, overlaps A1) | Outstanding — `TrackerRepository.kt:28-79` `combine()` re-runs every record on every emission |
+| D2 | `rememberInfiniteTransition` inside `LazyColumn` items | DONE — single shared transition hoisted above the `LazyColumn` in `CardsScreen` (pulse alpha), `TimelineScreen` (running-badge alpha now passed through `RunningBadge(alpha)`), and `GesturalScreen` (border fraction passed through `SwipeableTrackerRow`/`TrackerRowContent`). Items consume the shared driver instead of creating a per-item transition that restarted on scroll. |
+| D3 | `ActivityBarChart` `forEach` no `key` | DONE — wrapped each iteration in `key(tracker.id) { … }` so Compose can match nodes across recompositions (`DashboardScreen.kt`) |
 
 #### E. Architecture / refactor (minimal-scope chunk: only A3 + E11 + E14)
 
@@ -107,13 +107,13 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | E2 | Add/Edit dialog duplicated (M3 + QW4) | `CardsScreen.kt:302,316,644,651` | No |
 | E3 | ViewModel as composable param (M7) | many screens | No |
 | E4 | No `ITrackerRepository` interface (M8) | `data/repository/TrackerRepository.kt` | No |
-| E5 | Snackbar `LaunchedEffect(Unit)` key (M9) | `MainActivity.kt:88` | No |
+| E5 | Snackbar `LaunchedEffect(Unit)` key (M9) | DONE — switched to `LaunchedEffect(viewModel)` so the collector survives recompositions triggered by theme changes (`MainActivity.kt`) | — |
 | E7 | No use-case layer (L2) | `domain/` only models | No |
 | E8 | No mutex on start/stop tracker race (L5) | `TrackerRepository.kt:157-180` | No |
 | E9 | `stopAll()` issues N sequential writes | `TrackerViewModel.kt:142+`, `TrackerRepository` | No |
 | E10 | `ThemePreferencesRepository` takes raw `Context` | `di/DatabaseModule.kt:42-46` | No |
 | E11 | Color parsing duplicated repo vs `ColorChip` | DONE — extracted `parseColorHex(hex: String?): Color?` to `ui/util/ColorUtils.kt`. Repo no longer parses (passes hex through). `ColorChip` and all UI callsites use the util. | — |
-| E12 | Unused `getAllRunningRecords()` DAO query | `TimestampRecordDao.kt:16` | No (delete-or-use, defer) |
+| E12 | Unused `getAllRunningRecords()` DAO query | DONE — deleted from `TimestampRecordDao`; no callers remained | — |
 | E13 | `getRecordsForTracker` recreates Flow per call | `RecordHistorySheet.kt:31` | No |
 | E14 | State derivation duplicated in repo | DONE — eliminated by deleting dead `Repository.getTrackerById` (see A1) | — |
 
@@ -175,8 +175,9 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 3. **A2** — DONE in commit `11f790b`.
 4. **A3 + E11** — DONE in commit `8d6d0cc`.
 5. **P1–P5** — DONE in commit `7208c69`. Inverts TL-2 / part of MN-2; flagged in commit body.
+6. **C1 + D2 + D3 + E5 + E12** — DONE (this commit). A11y role on timeline rows, scroll-stable shared infinite transitions, ActivityBarChart `key()`, snackbar `LaunchedEffect` keyed on `viewModel`, dead DAO query removed.
 
-C, D, E (rest), F, G, H queued for future chunks. Recommend `/clear` before tackling them.
+D1, E (rest), F, G, H queued for future chunks. Recommend `/clear` before tackling them.
 
 ---
 

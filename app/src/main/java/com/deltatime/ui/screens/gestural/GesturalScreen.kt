@@ -83,6 +83,19 @@ fun GesturalScreen(
                     }
                 }
             } else {
+                // Hoisted above LazyColumn so the running-border animation doesn't
+                // restart when rows recycle on scroll.
+                val infiniteTransition = rememberInfiniteTransition(label = "running_border")
+                val runningFraction by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1000),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "running_border_fraction"
+                )
+
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -104,6 +117,7 @@ fun GesturalScreen(
                         items(running, key = { "running_${it.id}" }) { tracker ->
                             SwipeableTrackerRow(
                                 tracker = tracker,
+                                runningFraction = runningFraction,
                                 onStart = { viewModel.startTracker(tracker.id) },
                                 onStop = { viewModel.stopTracker(tracker.id) },
                                 modifier = Modifier.animateItem()
@@ -125,6 +139,7 @@ fun GesturalScreen(
                         items(idle, key = { "idle_${it.id}" }) { tracker ->
                             SwipeableTrackerRow(
                                 tracker = tracker,
+                                runningFraction = runningFraction,
                                 onStart = { viewModel.startTracker(tracker.id) },
                                 onStop = { viewModel.stopTracker(tracker.id) },
                                 modifier = Modifier.animateItem()
@@ -174,6 +189,7 @@ fun GesturalScreen(
 @Composable
 fun SwipeableTrackerRow(
     tracker: Tracker,
+    runningFraction: Float,
     onStart: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier
@@ -215,7 +231,7 @@ fun SwipeableTrackerRow(
         },
         modifier = modifier
     ) {
-        TrackerRowContent(tracker = tracker)
+        TrackerRowContent(tracker = tracker, runningFraction = runningFraction)
     }
 }
 
@@ -262,28 +278,16 @@ private fun SwipeBackground(
 
 @Composable
 fun TrackerRowContent(
-    tracker: Tracker
+    tracker: Tracker,
+    runningFraction: Float
 ) {
     val isRunning = tracker.state is TrackerState.Running
 
-    // Animated left border for running trackers
     val borderColor = if (isRunning) {
-        val infiniteTransition = rememberInfiniteTransition(
-            label = "border_${tracker.id}"
-        )
-        val fraction by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1000),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "border_color_${tracker.id}"
-        )
         lerp(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.primary,
-            fraction
+            runningFraction
         )
     } else {
         Color.Transparent

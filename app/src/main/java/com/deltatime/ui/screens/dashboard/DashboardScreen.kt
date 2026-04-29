@@ -242,81 +242,80 @@ fun ActivityBarChart(trackers: List<Tracker>) {
             )
 
             trackers.forEach { tracker ->
-                val targetFraction = if (maxRecords > 0) {
-                    tracker.totalRecords.toFloat() / maxRecords.toFloat()
-                } else 0f
+                key(tracker.id) {
+                    val targetFraction = if (maxRecords > 0) {
+                        tracker.totalRecords.toFloat() / maxRecords.toFloat()
+                    } else 0f
 
-                val animatedFraction by animateFloatAsState(
-                    targetValue = if (animationTriggered) targetFraction else 0f,
-                    animationSpec = tween(durationMillis = 600),
-                    label = "bar_${tracker.id}"
-                )
-
-                val barColor = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary
-                val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-                val textMeasurer = rememberTextMeasurer()
-                val countStyle = MaterialTheme.typography.labelSmall
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // Label: emoji + name
-                    Text(
-                        text = buildString {
-                            if (tracker.emoji != null) append(tracker.emoji).append(" ")
-                            append(tracker.name)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.width(100.dp)
+                    val animatedFraction by animateFloatAsState(
+                        targetValue = if (animationTriggered) targetFraction else 0f,
+                        animationSpec = tween(durationMillis = 600),
+                        label = "bar_${tracker.id}"
                     )
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    val barColor = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary
+                    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                    val textMeasurer = rememberTextMeasurer()
+                    val countStyle = MaterialTheme.typography.labelSmall
 
-                    // Bar + count
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(24.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val barWidth = size.width * animatedFraction
-                            // Draw bar
-                            drawRoundRect(
-                                color = barColor,
-                                topLeft = Offset.Zero,
-                                size = Size(barWidth.coerceAtLeast(4f), size.height),
-                                cornerRadius = CornerRadius(4.dp.toPx())
-                            )
+                        Text(
+                            text = buildString {
+                                if (tracker.emoji != null) append(tracker.emoji).append(" ")
+                                append(tracker.name)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.width(100.dp)
+                        )
 
-                            val countText = tracker.totalRecords.toString()
-                            val measuredText = textMeasurer.measure(
-                                text = countText,
-                                style = countStyle
-                            )
-                            val padPx = 6.dp.toPx()
-                            val textY = (size.height - measuredText.size.height) / 2f
-                            val outsideTextX = barWidth + padPx
-                            val outsideFits = outsideTextX + measuredText.size.width <= size.width
+                        Spacer(modifier = Modifier.width(8.dp))
 
-                            if (outsideFits) {
-                                drawText(
-                                    textLayoutResult = measuredText,
-                                    color = onSurfaceVariant,
-                                    topLeft = Offset(outsideTextX, textY)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(24.dp)
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val barWidth = size.width * animatedFraction
+                                drawRoundRect(
+                                    color = barColor,
+                                    topLeft = Offset.Zero,
+                                    size = Size(barWidth.coerceAtLeast(4f), size.height),
+                                    cornerRadius = CornerRadius(4.dp.toPx())
                                 )
-                            } else {
-                                // Bar fills the row — render the count inside the bar with
-                                // contrasting color so it stays readable.
-                                val insideTextX = barWidth - measuredText.size.width - padPx
-                                val onBarColor = if (barColor.luminance() > 0.5f) Color.Black else Color.White
-                                drawText(
-                                    textLayoutResult = measuredText,
-                                    color = onBarColor,
-                                    topLeft = Offset(insideTextX.coerceAtLeast(padPx), textY)
+
+                                val countText = tracker.totalRecords.toString()
+                                val measuredText = textMeasurer.measure(
+                                    text = countText,
+                                    style = countStyle
                                 )
+                                val padPx = 6.dp.toPx()
+                                val textY = (size.height - measuredText.size.height) / 2f
+                                val outsideTextX = barWidth + padPx
+                                val outsideFits = outsideTextX + measuredText.size.width <= size.width
+
+                                if (outsideFits) {
+                                    drawText(
+                                        textLayoutResult = measuredText,
+                                        color = onSurfaceVariant,
+                                        topLeft = Offset(outsideTextX, textY)
+                                    )
+                                } else {
+                                    // Bar fills the row — render the count inside the bar with
+                                    // contrasting color so it stays readable.
+                                    val insideTextX = barWidth - measuredText.size.width - padPx
+                                    val onBarColor = if (barColor.luminance() > 0.5f) Color.Black else Color.White
+                                    drawText(
+                                        textLayoutResult = measuredText,
+                                        color = onBarColor,
+                                        topLeft = Offset(insideTextX.coerceAtLeast(padPx), textY)
+                                    )
+                                }
                             }
                         }
                     }

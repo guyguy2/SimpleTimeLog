@@ -84,8 +84,9 @@ fun DeltaTimeApp() {
         }
     }
 
-    // Collect snackbar messages
-    LaunchedEffect(Unit) {
+    // Keyed on viewModel so the collector survives recompositions triggered by
+    // theme changes; LaunchedEffect(Unit) restarts every full recomposition.
+    LaunchedEffect(viewModel) {
         viewModel.userMessage.collect { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(

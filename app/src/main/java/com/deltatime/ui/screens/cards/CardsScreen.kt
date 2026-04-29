@@ -99,29 +99,26 @@ fun CardsScreen(
                     )
                 }
             } else {
+                // Hoisted above LazyColumn so the transition isn't recreated when items
+                // scroll out and back in (which restarted the pulse mid-cycle).
+                val infiniteTransition = rememberInfiniteTransition(label = "cards_pulse")
+                val pulseAlpha by infiniteTransition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.85f,
+                    animationSpec = InfiniteRepeatableSpec(
+                        animation = tween(durationMillis = 1000),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "cards_pulse_alpha"
+                )
+
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(trackers, key = { it.id }) { tracker ->
                         val isRunning = tracker.state is TrackerState.Running
-                        val pulseAlpha = if (isRunning) {
-                            val infiniteTransition = rememberInfiniteTransition(
-                                label = "pulse_${tracker.id}"
-                            )
-                            val alpha by infiniteTransition.animateFloat(
-                                initialValue = 1f,
-                                targetValue = 0.85f,
-                                animationSpec = InfiniteRepeatableSpec(
-                                    animation = tween(durationMillis = 1000),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "pulse_alpha_${tracker.id}"
-                            )
-                            alpha
-                        } else {
-                            1f
-                        }
+                        val itemAlpha = if (isRunning) pulseAlpha else 1f
 
                         TrackerCard(
                             tracker = tracker,
@@ -135,7 +132,7 @@ fun CardsScreen(
                             },
                             modifier = Modifier
                                 .animateItem()
-                                .graphicsLayer { alpha = pulseAlpha }
+                                .graphicsLayer { alpha = itemAlpha }
                         )
                     }
                 }
