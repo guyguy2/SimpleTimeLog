@@ -39,6 +39,7 @@ import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
+import com.deltatime.ui.util.parseColorHex
 import com.deltatime.ui.viewmodel.TrackerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -251,7 +252,7 @@ fun ActivityBarChart(trackers: List<Tracker>) {
                     label = "bar_${tracker.id}"
                 )
 
-                val barColor = tracker.color ?: MaterialTheme.colorScheme.primary
+                val barColor = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary
                 val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
                 val textMeasurer = rememberTextMeasurer()
                 val countStyle = MaterialTheme.typography.labelSmall
@@ -378,7 +379,7 @@ fun ExpandableTrackerRow(
                     modifier = Modifier
                         .size(10.dp)
                         .background(
-                            color = tracker.color ?: MaterialTheme.colorScheme.primary,
+                            color = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary,
                             shape = androidx.compose.foundation.shape.CircleShape
                         )
                 )

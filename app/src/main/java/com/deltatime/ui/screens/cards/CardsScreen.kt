@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TrackerState
 import com.deltatime.ui.components.TrackerCard
 import com.deltatime.ui.screens.records.RecordHistorySheet
+import com.deltatime.ui.util.parseColorHex
 import com.deltatime.ui.viewmodel.TrackerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -423,11 +424,7 @@ fun ColorChip(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val color = try {
-        androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(colorHex))
-    } catch (e: IllegalArgumentException) {
-        MaterialTheme.colorScheme.primary
-    }
+    val color = parseColorHex(colorHex) ?: MaterialTheme.colorScheme.primary
 
     val description = if (isSelected) "$colorName, selected" else colorName
 
@@ -601,13 +598,7 @@ fun TrackerManagementSheet(
         EditTrackerDialog(
             initialName = tracker.name,
             initialEmoji = tracker.emoji,
-            initialColorHex = tracker.color?.let {
-                // Convert Color back to hex string
-                val r = (it.red * 255).toInt()
-                val g = (it.green * 255).toInt()
-                val b = (it.blue * 255).toInt()
-                String.format("#%02X%02X%02X", r, g, b)
-            },
+            initialColorHex = tracker.colorHex,
             onDismiss = { showEditDialog = false },
             onConfirm = { name, emoji, colorHex ->
                 onEdit(name, emoji, colorHex)

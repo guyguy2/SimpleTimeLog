@@ -1,6 +1,5 @@
 package com.deltatime.data.repository
 
-import androidx.compose.ui.graphics.Color
 import com.deltatime.data.dao.TimestampRecordDao
 import com.deltatime.data.dao.TrackerDao
 import com.deltatime.data.entity.TimestampRecordEntity
@@ -65,7 +64,7 @@ class TrackerRepository @Inject constructor(
                     id = trackerEntity.id,
                     name = trackerEntity.name,
                     emoji = trackerEntity.emoji,
-                    color = trackerEntity.colorHex?.let { parseColor(it) },
+                    colorHex = trackerEntity.colorHex,
                     state = state,
                     currentStartTime = runningRecord?.let {
                         Instant.ofEpochMilli(it.startTimestamp)
@@ -157,7 +156,7 @@ class TrackerRepository @Inject constructor(
                         record = record.toDomainModel(),
                         trackerName = tracker?.name ?: "Unknown",
                         trackerEmoji = tracker?.emoji,
-                        trackerColor = tracker?.colorHex?.let { parseColor(it) }
+                        trackerColorHex = tracker?.colorHex
                     )
                 }
                 .groupBy { event ->
@@ -193,12 +192,4 @@ class TrackerRepository @Inject constructor(
         deltaDuration = deltaDurationMs?.milliseconds,
         note = note
     )
-
-    private fun parseColor(hex: String): Color? {
-        return try {
-            Color(android.graphics.Color.parseColor(hex))
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
 }

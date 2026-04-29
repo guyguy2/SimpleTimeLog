@@ -31,6 +31,7 @@ import com.deltatime.domain.model.TimelineEvent
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
 import com.deltatime.ui.screens.cards.TrackerManagementSheet
+import com.deltatime.ui.util.parseColorHex
 import com.deltatime.ui.viewmodel.TrackerViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -236,7 +237,7 @@ private fun TimelineEventRow(
 ) {
     val isRunning = event.record.endTimestamp == null
     val isCompleted = event.record.endTimestamp != null
-    val nodeColor = event.trackerColor ?: MaterialTheme.colorScheme.primaryContainer
+    val nodeColor = parseColorHex(event.trackerColorHex) ?: MaterialTheme.colorScheme.primaryContainer
     val zone = remember { ZoneId.systemDefault() }
 
     val spineXPx = with(androidx.compose.ui.platform.LocalDensity.current) { SPINE_X.toPx() }

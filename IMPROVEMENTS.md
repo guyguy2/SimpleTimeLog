@@ -70,7 +70,7 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 |----|-------|--------|
 | A1 | Average capped at 10 records (M5 / L1) | DONE — investigation revealed the cap only ever fired in `Repository.getTrackerById`, which had no callers (dead code). Deleted that method; removed `limit = 10` default from `TimestampRecordDao.getCompletedRecords` (sole remaining caller `updateLastRecordNote` already passes `limit = 1`). Hardened average computation against all-null `deltaDurationMs`. |
 | A2 | ViewModel zero error handling (M4) | DONE — introduced `safeLaunch(errorMessage, block)` helper that catches non-Cancellation exceptions, logs via `android.util.Log`, and emits the contextual error to `_userMessage`. All 13 launch sites refactored. `CancellationException` is rethrown so structured concurrency stays intact. |
-| A3 | Domain imports Compose `Color` (M1) | NOT_DONE — `Tracker.kt:3,11`, `TimelineEvent.kt:4` |
+| A3 | Domain imports Compose `Color` (M1) | DONE — `Tracker.color: Color?` → `Tracker.colorHex: String?`; `TimelineEvent.trackerColor: Color?` → `TimelineEvent.trackerColorHex: String?`. `androidx.compose.ui.graphics.Color` import removed from both domain models (and the repo). UI callsites in CardsScreen / DashboardScreen / TimelineScreen now resolve hex via shared util (see E11). |
 
 #### B. Build hygiene quick wins — **all done** (commit pending)
 
@@ -112,7 +112,7 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | E8 | No mutex on start/stop tracker race (L5) | `TrackerRepository.kt:157-180` | No |
 | E9 | `stopAll()` issues N sequential writes | `TrackerViewModel.kt:142+`, `TrackerRepository` | No |
 | E10 | `ThemePreferencesRepository` takes raw `Context` | `di/DatabaseModule.kt:42-46` | No |
-| E11 | Color parsing duplicated repo vs `ColorChip` | `TrackerRepository.kt:244`, `CardsScreen.kt` ColorChip | **Yes** — extract `parseColorHex` util |
+| E11 | Color parsing duplicated repo vs `ColorChip` | DONE — extracted `parseColorHex(hex: String?): Color?` to `ui/util/ColorUtils.kt`. Repo no longer parses (passes hex through). `ColorChip` and all UI callsites use the util. | — |
 | E12 | Unused `getAllRunningRecords()` DAO query | `TimestampRecordDao.kt:16` | No (delete-or-use, defer) |
 | E13 | `getRecordsForTracker` recreates Flow per call | `RecordHistorySheet.kt:31` | No |
 | E14 | State derivation duplicated in repo | DONE — eliminated by deleting dead `Repository.getTrackerById` (see A1) | — |
