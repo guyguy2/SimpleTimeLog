@@ -153,18 +153,18 @@ Shared `formatStartTime(Instant)` util added at `ui/util/TimeFormat.kt` (uses `H
 
 #### H. §15 deferred (feature add or design call)
 
-| Id | Title |
-|----|-------|
-| C-8 | Top app bar subtitle ("N running · M today") |
-| C-9 | Emoji picker chip strip in Add/Edit dialog |
-| C-10 | Material You dynamic palette (also subsumes §11 hardcoded hex) |
-| CD-6 | ~250dp empty space above first Cards card (design call) |
-| CD-8 | Multi-select for batch archive/delete |
-| TL-7 | Tracker filter chip row above timeline |
-| MN-5 | Minimal vertical balance (design call) |
-| DB-6 | Time-range selector (7D / 30D / All) on Dashboard |
-| GS-5 | Instrumented swipe-gesture test (depends on F1/F2) |
-| GS-6 | Swipe-to-archive / swipe-to-note in Gestural |
+| Id | Title | Status |
+|----|-------|--------|
+| C-8 | Top app bar subtitle ("N running · M today") | DONE — `MainActivity` derives `runningCount` and `todayCount` from `viewModel.trackers` and renders the subtitle in a 2-line `Column` inside `TopAppBar` title (labelMedium / onSurfaceVariant). |
+| C-9 | Emoji picker chip strip in Add/Edit dialog | DONE — new `EmojiChipStrip` (horizontally scrollable `Row` of 12 `FilterChip` glyphs) above the existing TextField (relabelled "Custom emoji"). Tapping a chip sets/clears `emoji`; the TextField remains for custom input. |
+| C-10 | Material You dynamic palette (also subsumes §11 hardcoded hex) | Outstanding |
+| CD-6 | ~250dp empty space above first Cards card (design call) | Outstanding |
+| CD-8 | Multi-select for batch archive/delete | Outstanding |
+| TL-7 | Tracker filter chip row above timeline | Outstanding |
+| MN-5 | Minimal vertical balance (design call) | Outstanding |
+| DB-6 | Time-range selector (7D / 30D / All) on Dashboard | Outstanding |
+| GS-5 | Instrumented swipe-gesture test (depends on F1/F2) | Outstanding |
+| GS-6 | Swipe-to-archive / swipe-to-note in Gestural | Outstanding |
 
 ### Decided plan (2026-04-29)
 
@@ -183,8 +183,9 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 11. **F3 (mapper coverage)** — DONE in commit `4e702c5`. `TrackerRepository.getAllTrackers` and `getTimelineEvents` were thinned by extracting their inner mapping into pure top-level fns `mapTrackers` and `groupTimelineEvents` in `data/repository/TrackerMappers.kt`; clock + zone are now parameters so the fns are JVM-testable without Robolectric. 17 new tests added (10 + 7) including an A1 regression that proves the average is computed over all 11+ records (older record with delta 12 000 ms forces avg 2 000 ms, vs 1 000 ms if the legacy 10-cap re-emerged). 34 unit tests total green. Smoke-tested debug APK on emulator — Cards tab still renders correctly.
 12. **F3 (TrackerViewModel coverage)** — DONE in commit `5e65e47`. New `TrackerViewModelTest` (17 cases) drives the ViewModel against mockk-faked `TrackerRepository` + `ThemePreferencesRepository` over a `StandardTestDispatcher` Main, with Turbine on `trackers` / `timelineEvents` / `themeMode` StateFlows and the `userMessage` channel. Covers snackbar emissions for every public mutation, the `safeLaunch` exception → snackbar path (with `mockkStatic(Log::class)` to neutralise the JNI `Log.e`), `startMostRecent` no-op + happy path, and `getRecordsForTracker` cache identity. **51 unit tests total** green via `:app:testDebugUnitTest`.
 13. **D1** — DONE in commit `34d5f42`. Stats moved into SQL: new `TrackerStatsRow` projection, `TimestampRecordDao.getTrackerStatsSnapshot(todayStart, todayEnd)` (`LEFT JOIN trackers ON timestamp_records GROUP BY t.id` with COUNT/AVG/correlated-subquery/SUM-CASE), and `observeRecordCount()` change-trigger Flow. `TrackerRepository.getAllTrackers()` no longer materialises every record on each emission. `mapTrackers` rewritten against `TrackerStatsRow`; old record-based mapper tests replaced with 13 new mapper tests + 2 `todayBoundsMs` tests (UTC + NY DST). **54 unit tests total** green. Smoke-tested debug APK on emulator — Cards renders 4 trackers with correct totals/today counts.
+14. **C-8 + C-9** — DONE in commit `b2df5bf`. C-8: `MainActivity` derives `runningCount` (count of `TrackerState.Running`) and `todayCount` (sum of `tracker.todayRecords`) from the existing `viewModel.trackers` StateFlow and renders them as a labelMedium subtitle in the `TopAppBar` title `Column`. C-9: extracted a horizontally-scrollable `EmojiChipStrip` of 12 `FilterChip` glyphs (🏃/🚶/🚗/☕/💧/🍽/💊/📚/💼/🛏/🚿/🧘) above the existing emoji TextField (relabelled "Custom emoji"); chip tap toggles `emoji`, custom input still possible for power users. Smoke-tested on emulator — both surfaces render correctly. 54 unit tests still green.
 
-E3/E4/E7, F (`parseColorHex` Robolectric, custom HiltTestRunner), H queued. Recommend `/clear` before tackling.
+E3/E4/E7, F (`parseColorHex` Robolectric, custom HiltTestRunner), remaining H items queued. Recommend `/clear` before tackling.
 
 ---
 
