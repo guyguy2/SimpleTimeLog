@@ -60,30 +60,103 @@ Quick-Wins also resolved as a side effect:
 - **QW10** (`onLongClickLabel`) — added on `TrackerCard.combinedClickable`.
 - **QW11** (`ColorChip.contentDescription`) — covered by C-3.
 
-### Outstanding
+### Outstanding (bucket-grouped, fresh audit 2026-04-29)
 
-Everything in §1–14 not listed above remains open. In particular, the **§14 Summary of P0 Issues** is unaffected by the §15 work:
+Re-audit verified each numbered item in §1-14 against current code. Items classified as observation-only or speculative are **not listed here** (pruned: single-module note, `gradle.properties` parallel/caching, per-screen `@OptIn` style, retracted `dynamicColor` claim, `TrackerEntity.createdAt` "safe in practice" note, DataStore concurrency note, `viewModelScope` main-dispatcher note, per-tracker timer overhead, `material-icons-extended` 12 MB size, no-network/no-secrets, no convention plugins, `formatDuration` printf style). The §1-14 prose body below is preserved verbatim for reference; treat this section as the canonical truth.
 
-1. Domain models still import `androidx.compose.ui.graphics.Color` (M1) — not done.
-2. Average calculation still capped at 10 records via `getCompletedRecords` default (M5 / L1) — not done.
-3. ViewModel `launch` blocks still lack `try/catch` (M4) — not done.
+#### A. P0 correctness bugs
 
-Remaining §15 items split into two buckets: **deferred** (real feature/refactor work pending a decision) and **verified done** (already in code, promoted to the Resolved table above for traceability).
+| Id | Title | Evidence |
+|----|-------|----------|
+| A1 | Average capped at 10 records (M5 / L1) | `TimestampRecordDao.kt:33` default `limit = 10`; consumed by `TrackerRepository.kt:101` for stats |
+| A2 | ViewModel zero error handling (M4) | 13 `viewModelScope.launch` blocks in `TrackerViewModel.kt`, none wrapped — Room/DataStore exception silently cancels coroutine |
+| A3 | Domain imports Compose `Color` (M1) | `Tracker.kt:3,11`, `TimelineEvent.kt:4` — blocks JVM testing of domain |
 
-**Deferred — feature add or design call:**
+#### B. Build hygiene quick wins (S, all)
 
-- **C-8** Top app bar subtitle ("N running · M today") — feature add.
-- **C-9** Emoji picker chip strip in Add/Edit dialog — feature add.
-- **C-10** Material You dynamic palette for color chips — bigger refactor (also relates to §11 hardcoded hex values).
-- **CD-6** ~250dp empty space above first Cards card — design call (filler strip vs. tighter padding).
-- **CD-8** Multi-select for batch archive/delete — feature add.
-- **TL-7** Tracker filter chip row above timeline — feature add.
-- **MN-5** Minimal screen vertical balance — design call (expand focal element vs. lift bottom controls).
-- **DB-6** Time-range selector (7D / 30D / All) on Dashboard — feature add.
-- **GS-5** Instrumented swipe-gesture test — testing infra, depends on §8 / §M6.
-- **GS-6** Swipe-to-archive / swipe-to-note in Gestural — feature add.
+| Id | Title | Evidence |
+|----|-------|----------|
+| B1 | Test packages still `com.happypuppy.span` (QW1) | `app/src/test/java/com/happypuppy/span/ExampleUnitTest.kt`, `app/src/androidTest/java/com/happypuppy/span/ExampleInstrumentedTest.kt` |
+| B2 | `parseColor` catches base `Exception` (QW3) | `TrackerRepository.kt:244` |
+| B3 | `lifecycle-runtime-ktx` duplicate (QW5) | `app/build.gradle.kts:77` redundant alongside `lifecycle-runtime-compose` |
+| B4 | DAO providers missing `@Singleton` (QW6) | `DatabaseModule.kt:31,36` (only `provideDatabase` and `provideThemePreferencesRepository` are scoped) |
+| B5 | `material-icons-extended` pinned outside BOM (QW7) | `libs.versions.toml:38` uses `version.ref = "materialIconsExtended"` |
+| B6 | KSP `2.3.3` vs Kotlin `2.3.20` (QW8) | `libs.versions.toml:3,16` — confirm release builds + bump |
+| B7 | `exportSchema = false` (QW9) | `DeltaTimeDatabase.kt:16`; no migration safety |
+| B8 | `Screen.kt` dead code (QW12 / M10) | `ui/navigation/Screen.kt` exists but `MainActivity` `NavHost` uses string literals — minimal-arch path: delete |
 
-**Verified done — no further code change required** (rows added to the Resolved table above): CD-7, TL-4, MN-4, MN-6, DB-4. C-12 / C-13 also resolved in commit `4c71b04`.
+#### C. A11y gaps
+
+| Id | Title | Evidence |
+|----|-------|----------|
+| C1 | `TimelineEventRow` `.clickable` without `Role.Button` | `TimelineScreen.kt:226` |
+
+#### D. Perf / scale
+
+| Id | Title | Evidence |
+|----|-------|----------|
+| D1 | `getAllTrackers()` loads all records into memory (L1, overlaps A1) | `TrackerRepository.kt:28-79` `combine()` re-runs every record on every emission |
+| D2 | `rememberInfiniteTransition` inside `LazyColumn` items | `CardsScreen.kt:108`, also `TimelineScreen.kt:399`, `GesturalScreen.kt:274` |
+| D3 | `ActivityBarChart` `forEach` no `key` | `DashboardScreen.kt:243` |
+
+#### E. Architecture / refactor (minimal-scope chunk: only A3 + E11 + E14)
+
+| Id | Title | Evidence | In minimal scope? |
+|----|-------|----------|-------------------|
+| E1 | `ThemeMode` in data layer (M2) | `data/repository/ThemePreferencesRepository.kt` | No |
+| E2 | Add/Edit dialog duplicated (M3 + QW4) | `CardsScreen.kt:302,316,644,651` | No |
+| E3 | ViewModel as composable param (M7) | many screens | No |
+| E4 | No `ITrackerRepository` interface (M8) | `data/repository/TrackerRepository.kt` | No |
+| E5 | Snackbar `LaunchedEffect(Unit)` key (M9) | `MainActivity.kt:88` | No |
+| E7 | No use-case layer (L2) | `domain/` only models | No |
+| E8 | No mutex on start/stop tracker race (L5) | `TrackerRepository.kt:157-180` | No |
+| E9 | `stopAll()` issues N sequential writes | `TrackerViewModel.kt:142+`, `TrackerRepository` | No |
+| E10 | `ThemePreferencesRepository` takes raw `Context` | `di/DatabaseModule.kt:42-46` | No |
+| E11 | Color parsing duplicated repo vs `ColorChip` | `TrackerRepository.kt:244`, `CardsScreen.kt` ColorChip | **Yes** — extract `parseColorHex` util |
+| E12 | Unused `getAllRunningRecords()` DAO query | `TimestampRecordDao.kt:16` | No (delete-or-use, defer) |
+| E13 | `getRecordsForTracker` recreates Flow per call | `RecordHistorySheet.kt:31` | No |
+| E14 | State derivation duplicated in repo | `TrackerRepository.kt:39-48` vs `88-94` | **Yes** — fold into A1 fix |
+
+#### F. Testing infra (M)
+
+| Id | Title | Evidence |
+|----|-------|----------|
+| F1 | Missing test deps | `app/build.gradle.kts` has only `junit`, espresso, compose-ui-test; no `kotlinx-coroutines-test`, `turbine`, mock lib |
+| F2 | Missing Hilt test support | no `hilt-android-testing` / Hilt test runner |
+| F3 | Zero meaningful coverage | nothing for `formatDuration`, `TrackerRepository`, `TrackerViewModel`, timeline grouping |
+
+#### G. Release readiness
+
+| Id | Title | Evidence |
+|----|-------|----------|
+| G1 | R8 disabled (L4) | `app/build.gradle.kts:27` `isMinifyEnabled = false` |
+| G2 | `allowBackup="true"` with empty rules | `AndroidManifest.xml:8`, `res/xml/backup_rules.xml` only contains placeholder |
+
+#### H. §15 deferred (feature add or design call)
+
+| Id | Title |
+|----|-------|
+| C-8 | Top app bar subtitle ("N running · M today") |
+| C-9 | Emoji picker chip strip in Add/Edit dialog |
+| C-10 | Material You dynamic palette (also subsumes §11 hardcoded hex) |
+| CD-6 | ~250dp empty space above first Cards card (design call) |
+| CD-8 | Multi-select for batch archive/delete |
+| TL-7 | Tracker filter chip row above timeline |
+| MN-5 | Minimal vertical balance (design call) |
+| DB-6 | Time-range selector (7D / 30D / All) on Dashboard |
+| GS-5 | Instrumented swipe-gesture test (depends on F1/F2) |
+| GS-6 | Swipe-to-archive / swipe-to-note in Gestural |
+
+### Decided plan (2026-04-29)
+
+User picked: **B first** (build hygiene), **minimal architecture refactor** (only A3 + E11 + E14), **prune irrelevant items** (done above). Execution order:
+
+1. **B1–B8** — small, parallelizable fixes; verify build green per chunk.
+2. **A1 + E14** — SQL aggregate average + dedup state derivation.
+3. **A2** — wrap ViewModel `launch` blocks with `try/catch` + error `_userMessage`.
+4. **A3 + E11** — move domain to `colorHex: String?`; extract `parseColorHex` util.
+
+C, D, E (rest), F, G, H queued for future chunks.
 
 ---
 
