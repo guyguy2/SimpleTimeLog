@@ -119,18 +119,18 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 
 #### F. Testing infra (M)
 
-| Id | Title | Evidence |
-|----|-------|----------|
-| F1 | Missing test deps | `app/build.gradle.kts` has only `junit`, espresso, compose-ui-test; no `kotlinx-coroutines-test`, `turbine`, mock lib |
-| F2 | Missing Hilt test support | no `hilt-android-testing` / Hilt test runner |
-| F3 | Zero meaningful coverage | nothing for `formatDuration`, `TrackerRepository`, `TrackerViewModel`, timeline grouping |
+| Id | Title | Status |
+|----|-------|--------|
+| F1 | Missing test deps | DONE — added `kotlinx-coroutines-test 1.10.2`, `turbine 1.2.1`, `mockk 1.13.16` to both `testImplementation` and (where applicable) `androidTestImplementation`. Versions catalogued in `libs.versions.toml`. |
+| F2 | Missing Hilt test support | DONE — `hilt-android-testing` (reuses existing `hilt = "2.59.2"`) added as `androidTestImplementation`; `kspAndroidTest(libs.hilt.compiler)` wired. Custom `HiltTestRunner` deferred until first integration test arrives — `testInstrumentationRunner` still `androidx.test.runner.AndroidJUnitRunner`. |
+| F3 | Zero meaningful coverage | PARTIAL — pure-fn unit tests written: `FormatDurationTest` (12 cases: zero, sub-min, min/hour/day boundaries, two-digit padding, `152d 9h` overflow) + `TimeFormatTest` (4 cases: midnight, padded morning, end of day, non-UTC zone shift). All 16 pass via `:app:testDebugUnitTest`. Still outstanding: `TrackerRepository` (in-memory Room), `TrackerViewModel` (Turbine), timeline grouping, `parseColorHex` (needs Robolectric since `android.graphics.Color`). |
 
 #### G. Release readiness
 
-| Id | Title | Evidence |
-|----|-------|----------|
-| G1 | R8 disabled (L4) | `app/build.gradle.kts:27` `isMinifyEnabled = false` |
-| G2 | `allowBackup="true"` with empty rules | `AndroidManifest.xml:8`, `res/xml/backup_rules.xml` only contains placeholder |
+| Id | Title | Status |
+|----|-------|--------|
+| G1 | R8 disabled (L4) | Outstanding — `app/build.gradle.kts:27` still `isMinifyEnabled = false`. Deferred to its own chunk; needs Hilt/Room ProGuard rules + release-build smoke verification. |
+| G2 | `allowBackup="true"` with empty rules | DONE — `backup_rules.xml` and `data_extraction_rules.xml` now have explicit `<include>` entries for the actual on-disk filenames (Room db `deltatime_database` + `-shm` / `-wal` siblings, DataStore file `datastore/settings.preferences_pb`). `<cloud-backup>` and `<device-transfer>` both populated. `allowBackup` left `true` (data is non-sensitive timing). `assembleDebug` BUILD SUCCESSFUL. |
 
 #### P. Product direction — kill live-ticking running displays (added 2026-04-29) — **all done**
 
@@ -175,9 +175,10 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 3. **A2** — DONE in commit `11f790b`.
 4. **A3 + E11** — DONE in commit `8d6d0cc`.
 5. **P1–P5** — DONE in commit `7208c69`. Inverts TL-2 / part of MN-2; flagged in commit body.
-6. **C1 + D2 + D3 + E5 + E12** — DONE (this commit). A11y role on timeline rows, scroll-stable shared infinite transitions, ActivityBarChart `key()`, snackbar `LaunchedEffect` keyed on `viewModel`, dead DAO query removed.
+6. **C1 + D2 + D3 + E5 + E12** — DONE in commit `8861baa`. A11y role on timeline rows, scroll-stable shared infinite transitions, ActivityBarChart `key()`, snackbar `LaunchedEffect` keyed on `viewModel`, dead DAO query removed.
+7. **F1 + F2 + F3 (pure-fn) + G2** — DONE (this commit). Test deps wired (`coroutines-test` / `turbine` / `mockk` / `hilt-android-testing` + `kspAndroidTest`); 16 JVM unit tests for `formatDuration` + `formatStartTime`; explicit Auto Backup / D2D include rules for the Room db (`deltatime_database`) and DataStore file (`datastore/settings.preferences_pb`).
 
-D1, E (rest), F, G, H queued for future chunks. Recommend `/clear` before tackling them.
+D1, E (rest), F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), G1 (R8), H queued. Recommend `/clear` before tackling.
 
 ---
 
