@@ -31,6 +31,8 @@ This section tracks which items in this report have been resolved. The body of t
 | DB-7 | Trackers section repeats Cards info | Each row now shows a color dot, a state badge (Idle/Running/Completed) and `Last:` delta in addition to total/Avg |
 | GS-4 | Hint text low contrast in light mode | Dropped the `alpha = 0.6f` on `onSurfaceVariant` for the swipe hints |
 | GS-7 | Layout shifts when last running tracker stops | Section headers use stable `key`s and `animateItem()` so Running header collapses smoothly into Ready |
+| C-12 | Theme dialog redundant Close button | Dropped `confirmButton`; selection already auto-dismisses, tap-outside / back still dismiss |
+| C-13 | Theme dialog dual semantic targets | `Column` wrapped in `selectableGroup()`; each row uses `Modifier.selectable(role = Role.RadioButton)`; `RadioButton(onClick = null)` so TalkBack announces a single target |
 
 §15.6 reference table (already shipped, kept for context):
 
@@ -66,7 +68,7 @@ Remaining §15 items (deferred — bigger features or low-value polish):
 - **C-8** Top app bar subtitle — feature add, deferred.
 - **C-9** Emoji picker chip strip — feature add, deferred.
 - **C-10** Material You dynamic palette — bigger refactor, deferred.
-- **C-12 / C-13** Theme dialog "Close" button + dual semantic targets — low-value polish.
+- **C-12 / C-13** Theme dialog "Close" button + dual semantic targets — [DONE] dropped redundant Close button (selection auto-dismiss; tap-outside / back still dismiss); Column now uses `selectableGroup()`, each row uses `Modifier.selectable(role = Role.RadioButton)` with `RadioButton(onClick = null)` so TalkBack announces a single radio target per row.
 - **CD-6 / CD-7 / CD-8** Cards spacing, FAB BackHandler (already in code via `BackHandler(enabled = fabExpanded)`), multi-select — deferred / verified.
 - **TL-4** Day-of-week in headers — already implemented (`recentDateFormatter = "EEE, MMM d"`).
 - **TL-7** Tracker filter chip row — feature add, deferred.

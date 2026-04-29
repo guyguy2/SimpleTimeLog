@@ -5,13 +5,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.Alignment
@@ -211,7 +213,9 @@ private fun ThemeSelectionDialog(
         onDismissRequest = onDismiss,
         title = { Text("Theme") },
         text = {
-            Column {
+            // selectableGroup + selectable(role = RadioButton) avoids the dual
+            // semantic target (row click + radio click) TalkBack would announce.
+            Column(modifier = Modifier.selectableGroup()) {
                 ThemeMode.entries.forEach { mode ->
                     val label = when (mode) {
                         ThemeMode.SYSTEM -> "System default"
@@ -229,18 +233,20 @@ private fun ThemeSelectionDialog(
                         trailingContent = {
                             RadioButton(
                                 selected = mode == currentMode,
-                                onClick = { onSelect(mode) }
+                                onClick = null
                             )
                         },
-                        modifier = Modifier.clickable { onSelect(mode) }
+                        modifier = Modifier.selectable(
+                            selected = mode == currentMode,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(mode) }
+                        )
                     )
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        }
+        // Selection auto-dismisses via onSelect; tap-outside / back also dismiss.
+        // Dedicated Close button was redundant.
+        confirmButton = {}
     )
 }
