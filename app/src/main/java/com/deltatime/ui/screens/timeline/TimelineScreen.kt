@@ -30,6 +30,7 @@ import com.deltatime.domain.model.TimelineDayGroup
 import com.deltatime.domain.model.TimelineEvent
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
+import com.deltatime.ui.screens.cards.TrackerManagementSheet
 import com.deltatime.ui.viewmodel.TrackerViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,9 +41,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val SPINE_X = 24.dp
-private val SPINE_WIDTH = 2.dp
-private val NODE_SIZE_CIRCLE = 12.dp
-private val NODE_SIZE_SQUARE = 10.dp
+// Spine and nodes were previously near-invisible at 2dp/12dp/10dp — bump for legibility.
+private val SPINE_WIDTH = 3.dp
+private val NODE_SIZE_CIRCLE = 14.dp
+private val NODE_SIZE_SQUARE = 12.dp
 private val CONTENT_START = 56.dp
 
 private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -71,6 +73,9 @@ fun TimelineScreen(
     val dayGroups by viewModel.timelineEvents.collectAsStateWithLifecycle()
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
+    var selectedTrackerId by remember { mutableStateOf<Long?>(null) }
+
+    val totalRecords = remember(dayGroups) { dayGroups.sumOf { it.events.size } }
 
     Scaffold(
         floatingActionButton = {
@@ -101,7 +106,8 @@ fun TimelineScreen(
             } else {
                 TimelineContent(
                     dayGroups = dayGroups,
-                    onToggleTracker = { trackerId -> viewModel.toggleTracker(trackerId) }
+                    totalRecords = totalRecords,
+                    onRowTap = { trackerId -> selectedTrackerId = trackerId }
                 )
             }
         }
@@ -115,6 +121,36 @@ fun TimelineScreen(
                 }
             )
         }
+
+        selectedTrackerId?.let { trackerId ->
+            val tracker = trackers.find { it.id == trackerId }
+            if (tracker != null) {
+                TrackerManagementSheet(
+                    tracker = tracker,
+                    viewModel = viewModel,
+                    onDismiss = { selectedTrackerId = null },
+                    onEdit = { name, emoji, colorHex ->
+                        viewModel.updateTracker(trackerId, name, emoji, colorHex)
+                        selectedTrackerId = null
+                    },
+                    onAddNote = { note ->
+                        viewModel.addNoteToLastRecord(trackerId, note)
+                        selectedTrackerId = null
+                    },
+                    onArchive = {
+                        viewModel.archiveTracker(trackerId)
+                        selectedTrackerId = null
+                    },
+                    onDelete = {
+                        viewModel.deleteTracker(trackerId)
+                        selectedTrackerId = null
+                    }
+                )
+            } else {
+                // Tracker disappeared — drop the selection.
+                selectedTrackerId = null
+            }
+        }
     }
 }
 
@@ -122,7 +158,8 @@ fun TimelineScreen(
 @Composable
 private fun TimelineContent(
     dayGroups: List<TimelineDayGroup>,
-    onToggleTracker: (Long) -> Unit
+    totalRecords: Int,
+    onRowTap: (Long) -> Unit
 ) {
     val spineColor = MaterialTheme.colorScheme.outlineVariant
 
@@ -130,6 +167,15 @@ private fun TimelineContent(
         contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item(key = "timeline_caption") {
+            Text(
+                text = "Timeline · $totalRecords records",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = CONTENT_START, top = 8.dp, bottom = 8.dp, end = 16.dp)
+            )
+        }
+
         dayGroups.forEach { group ->
             stickyHeader(key = "header_${group.date}") {
                 DayHeader(
@@ -145,7 +191,7 @@ private fun TimelineContent(
                 TimelineEventRow(
                     event = event,
                     spineColor = spineColor,
-                    onClick = { onToggleTracker(event.record.trackerId) }
+                    onClick = { onRowTap(event.record.trackerId) }
                 )
             }
         }
@@ -264,6 +310,10 @@ private fun EventContent(
         }
     }
 
+    // If start and end fall in the same wall-clock minute, the `19:20 - 19:20`
+    // range is pure noise — collapse to a single timestamp.
+    val collapseRange = endTime != null && endTime == startTime
+
     Column {
         // Tracker name row with emoji
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +343,7 @@ private fun EventContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (endTime != null) {
+            if (endTime != null && !collapseRange) {
                 Text(
                     text = "-",
                     style = MaterialTheme.typography.bodyMedium,

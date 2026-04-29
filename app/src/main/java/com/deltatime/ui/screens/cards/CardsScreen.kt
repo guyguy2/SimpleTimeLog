@@ -214,13 +214,22 @@ private fun FabMenu(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Preset items - appear above the main FAB
+        // Custom is a different action class (opens a dialog) than the one-tap-and-start
+        // presets, so it lives at the top with extra spacing to set it apart.
         FabMenuItem(
             visible = expanded,
             icon = Icons.Rounded.Edit,
             label = "Custom...",
             onClick = onCustomClick
         )
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+        // Preset rows: tap creates and immediately starts a tracker.
         FabMenuItem(
             visible = expanded,
             icon = Icons.Rounded.HourglassEmpty,
@@ -450,8 +459,19 @@ fun TrackerManagementSheet(
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
+    // History opens AFTER this sheet animates away — see LaunchedEffect below — to
+    // avoid the dual-sheet stack.
+    var requestHistory by remember { mutableStateOf(false) }
     var showRecordHistory by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
+
+    LaunchedEffect(requestHistory) {
+        if (requestHistory) {
+            sheetState.hide()
+            showRecordHistory = true
+            requestHistory = false
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -511,7 +531,7 @@ fun TrackerManagementSheet(
                             contentDescription = null
                         )
                     },
-                    modifier = Modifier.clickable { showRecordHistory = true }
+                    modifier = Modifier.clickable { requestHistory = true }
                 )
 
                 ListItem(
@@ -560,7 +580,10 @@ fun TrackerManagementSheet(
         RecordHistorySheet(
             tracker = tracker,
             viewModel = viewModel,
-            onDismiss = { showRecordHistory = false }
+            onDismiss = {
+                showRecordHistory = false
+                onDismiss()
+            }
         )
     }
 

@@ -7,11 +7,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -92,7 +96,17 @@ fun DeltaTimeApp() {
     DeltaTimeTheme(darkTheme = darkTheme) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            // Lift snackbar above the FAB so it doesn't overlap the tap target.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 88.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                SnackbarHost(snackbarHostState)
+            }
+        },
         topBar = {
             TopAppBar(
                 title = { Text("DeltaTime") },
@@ -114,7 +128,7 @@ fun DeltaTimeApp() {
             val tabs = listOf(
                 Triple("cards", Icons.Rounded.ViewAgenda, "Cards"),
                 Triple("timeline", Icons.Rounded.Timeline, "Timeline"),
-                Triple("minimal", Icons.Rounded.RadioButtonUnchecked, "Minimal"),
+                Triple("minimal", Icons.Rounded.Adjust, "Minimal"),
                 Triple("dashboard", Icons.Rounded.BarChart, "Dashboard"),
                 Triple("gestural", Icons.Rounded.TouchApp, "Gestural"),
             )
@@ -129,8 +143,18 @@ fun DeltaTimeApp() {
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(icon, null) },
-                        label = { Text(label) }
+                        icon = { Icon(icon, contentDescription = "$label tab") },
+                        label = { Text(label) },
+                        // Stronger selected state — default surfaceVariant pill is hard
+                        // to perceive in dark mode. Use secondaryContainer for the pill
+                        // and primary for the icon so the active tab is unmistakable.
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
                 }
             }

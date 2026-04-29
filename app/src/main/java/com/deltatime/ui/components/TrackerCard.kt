@@ -13,9 +13,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TrendingFlat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,39 +85,27 @@ fun TrackerCard(
                 ToggleActionButton(state = tracker.state, onClick = onClick)
             }
 
+            // Inline stat row: drop the verbose "Last"/"Average" labels — the icons
+            // do the work. Avg uses TrendingFlat since the delta isn't trending.
             if (tracker.lastDelta != null || tracker.averageDelta != null) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (tracker.lastDelta != null) {
-                        Column {
-                            Text(
-                                text = "Last",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = formatDuration(tracker.lastDelta),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
+                        StatChip(
+                            icon = Icons.Rounded.History,
+                            value = formatDuration(tracker.lastDelta)
+                        )
                     }
-
                     if (tracker.averageDelta != null) {
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Average",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = formatDuration(tracker.averageDelta),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
+                        StatChip(
+                            icon = Icons.Rounded.TrendingFlat,
+                            value = formatDuration(tracker.averageDelta)
+                        )
                     }
                 }
             }
@@ -123,12 +113,34 @@ fun TrackerCard(
             if (tracker.totalRecords > 0) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${tracker.totalRecords} records, ${tracker.todayRecords} today",
+                    text = "${tracker.totalRecords} total · ${tracker.todayRecords} today",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StatChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge
+        )
     }
 }
 

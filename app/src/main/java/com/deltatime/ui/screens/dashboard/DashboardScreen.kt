@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,40 +71,38 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.padding(padding)
         ) {
-            item {
-                Text(
-                    text = "Dashboard",
-                    style = MaterialTheme.typography.headlineMedium
-                )
-            }
+            // The Dashboard H1 was dropped — bottom-nav already names this tab,
+            // and the heading was eating ~150dp of vertical space. The summary
+            // cards below now ride at the top.
 
-            // Summary cards
+            // Summary cards: equal-weight 3-up row instead of fixed 160dp width
+            // (which previously orphaned the third card on small screens).
             item {
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SummaryCard(
                         title = "Today",
                         value = todayRecords.toString(),
                         subtitle = "records",
-                        icon = Icons.Rounded.CalendarToday
+                        icon = Icons.Rounded.CalendarToday,
+                        modifier = Modifier.weight(1f)
                     )
                     SummaryCard(
                         title = "All Time",
                         value = totalRecords.toString(),
-                        subtitle = "total records",
-                        icon = Icons.Rounded.AllInclusive
+                        subtitle = "total",
+                        icon = Icons.Rounded.AllInclusive,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (overallAverage != null) {
-                        SummaryCard(
-                            title = "Average",
-                            value = formatDuration(overallAverage),
-                            subtitle = "across all trackers",
-                            icon = Icons.Rounded.TrendingUp
-                        )
-                    }
+                    SummaryCard(
+                        title = "Average",
+                        value = overallAverage?.let { formatDuration(it) } ?: "-",
+                        subtitle = "across trackers",
+                        icon = Icons.Rounded.TrendingUp,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -176,10 +175,11 @@ fun SummaryCard(
     title: String,
     value: String,
     subtitle: String,
-    icon: ImageVector
+    icon: ImageVector,
+    modifier: Modifier = Modifier
 ) {
     ElevatedCard(
-        modifier = Modifier.width(160.dp)
+        modifier = modifier
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -203,12 +203,16 @@ fun SummaryCard(
             }
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineMedium
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
     }
@@ -368,6 +372,18 @@ fun ExpandableTrackerRow(
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Color dot — surfaces the tracker's hue at a glance even when no
+                // emoji is set. Falls back to primary if no custom color picked.
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(
+                            color = tracker.color ?: MaterialTheme.colorScheme.primary,
+                            shape = androidx.compose.foundation.shape.CircleShape
+                        )
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+
                 if (tracker.emoji != null) {
                     Text(
                         text = tracker.emoji,
@@ -377,10 +393,46 @@ fun ExpandableTrackerRow(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tracker.name,
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = tracker.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        // State chip — replaces the bare totals row with an at-a-glance
+                        // status indicator (Idle / Running / Completed).
+                        val (stateLabel, stateColor, onStateColor) = when (tracker.state) {
+                            is TrackerState.Idle -> Triple(
+                                "Idle",
+                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            is TrackerState.Running -> Triple(
+                                "Running",
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            is TrackerState.Completed -> Triple(
+                                "Completed",
+                                MaterialTheme.colorScheme.tertiaryContainer,
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Surface(
+                            color = stateColor,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = stateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = onStateColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.padding(top = 4.dp)
@@ -390,6 +442,13 @@ fun ExpandableTrackerRow(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (tracker.lastDelta != null) {
+                            Text(
+                                text = "Last: ${formatDuration(tracker.lastDelta)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (tracker.averageDelta != null) {
                             Text(
                                 text = "Avg: ${formatDuration(tracker.averageDelta)}",

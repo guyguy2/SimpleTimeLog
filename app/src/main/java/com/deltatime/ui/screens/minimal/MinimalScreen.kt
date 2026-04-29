@@ -347,27 +347,53 @@ fun MinimalScreen(
                         }
                     }
 
-                    // Pager dots
+                    // Tracker name pill + page dots row.
                     if (trackers.size > 1) {
-                        Row(
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 32.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(bottom = 24.dp)
                         ) {
-                            repeat(trackers.size) { index ->
-                                val isSelected = pagerState.currentPage == index
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (isSelected) 12.dp else 8.dp)
-                                        .background(
-                                            color = if (isSelected)
-                                                MaterialTheme.colorScheme.primary
-                                            else
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                            shape = MaterialTheme.shapes.small
-                                        )
-                                )
+                            // "{position} of {total} · {name}" pill so the user knows
+                            // which tracker is in focus when several exist.
+                            val current = trackers.getOrNull(pagerState.currentPage)
+                            if (current != null) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = "${pagerState.currentPage + 1} of ${trackers.size}  ·  ${current.name}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                repeat(trackers.size) { index ->
+                                    val isSelected = pagerState.currentPage == index
+                                    // Bump contrast: selected uses primary at 1.6x size,
+                                    // unselected uses surfaceVariant — the pre-fix
+                                    // onSurface.copy(alpha = 0.3f) was near-invisible
+                                    // in light mode.
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isSelected) 12.dp else 8.dp)
+                                            .background(
+                                                color = if (isSelected)
+                                                    MaterialTheme.colorScheme.primary
+                                                else
+                                                    MaterialTheme.colorScheme.outline,
+                                                shape = MaterialTheme.shapes.small
+                                            )
+                                    )
+                                }
                             }
                         }
                     }

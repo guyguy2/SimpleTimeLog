@@ -90,16 +90,21 @@ fun GesturalScreen(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Apply animateItem() to the section headers too so the layout
+                    // glides instead of jumping when the last running tracker stops
+                    // and the Running header collapses into the Ready list.
                     if (running.isNotEmpty()) {
-                        item {
+                        item(key = "header_running") {
                             Text(
                                 text = "Running",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                modifier = Modifier
+                                    .animateItem()
+                                    .padding(vertical = 8.dp)
                             )
                         }
-                        items(running, key = { it.id }) { tracker ->
+                        items(running, key = { "running_${it.id}" }) { tracker ->
                             SwipeableTrackerRow(
                                 tracker = tracker,
                                 onStart = { viewModel.startTracker(tracker.id) },
@@ -110,15 +115,17 @@ fun GesturalScreen(
                     }
 
                     if (idle.isNotEmpty()) {
-                        item {
+                        item(key = "header_ready") {
                             Text(
                                 text = "Ready",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                modifier = Modifier
+                                    .animateItem()
+                                    .padding(vertical = 8.dp)
                             )
                         }
-                        items(idle, key = { it.id }) { tracker ->
+                        items(idle, key = { "idle_${it.id}" }) { tracker ->
                             SwipeableTrackerRow(
                                 tracker = tracker,
                                 onStart = { viewModel.startTracker(tracker.id) },
@@ -358,11 +365,12 @@ fun TrackerRowContent(
                 }
             }
 
-            // Hint text for swipe direction
+            // Hint text for swipe direction. Was alpha-0.6 onSurfaceVariant which
+            // washed out in light mode — drop the alpha so the hint reads cleanly.
             Text(
                 text = if (isRunning) "Swipe left to stop" else "Swipe right to start",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
