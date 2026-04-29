@@ -104,7 +104,7 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 | Id | Title | Evidence | In minimal scope? |
 |----|-------|----------|-------------------|
 | E1 | `ThemeMode` in data layer (M2) | DONE — moved to `domain/model/ThemeMode.kt`; `ThemePreferencesRepository`, `TrackerViewModel`, `MainActivity` now import from `com.deltatime.domain.model.ThemeMode` | — |
-| E2 | Add/Edit dialog duplicated (M3 + QW4) | `CardsScreen.kt:302,316,644,651` | No |
+| E2 | Add/Edit dialog duplicated (M3 + QW4) | DONE — extracted `TrackerFormDialog(title, confirmLabel, initialName, initialEmoji, initialColorHex, onDismiss, onConfirm)` and a `ColorChipGrid` helper in `CardsScreen.kt`. `AddTrackerDialog` and `EditTrackerDialog` are now thin wrappers (preserves all 5 callsites without changes). Color palette lifted to a top-level `TRACKER_COLOR_OPTIONS` constant. | — |
 | E3 | ViewModel as composable param (M7) | many screens | No |
 | E4 | No `ITrackerRepository` interface (M8) | `data/repository/TrackerRepository.kt` | No |
 | E5 | Snackbar `LaunchedEffect(Unit)` key (M9) | DONE — switched to `LaunchedEffect(viewModel)` so the collector survives recompositions triggered by theme changes (`MainActivity.kt`) | — |
@@ -178,8 +178,9 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 6. **C1 + D2 + D3 + E5 + E12** — DONE in commit `8861baa`. A11y role on timeline rows, scroll-stable shared infinite transitions, ActivityBarChart `key()`, snackbar `LaunchedEffect` keyed on `viewModel`, dead DAO query removed.
 7. **F1 + F2 + F3 (pure-fn) + G2** — DONE in commit `758b68e`. Test deps wired (`coroutines-test` / `turbine` / `mockk` / `hilt-android-testing` + `kspAndroidTest`); 16 JVM unit tests for `formatDuration` + `formatStartTime`; explicit Auto Backup / D2D include rules for the Room db (`deltatime_database`) and DataStore file (`datastore/settings.preferences_pb`).
 8. **E1 + E8 + E9 + E10 + E13** — DONE in commit `8ab75a1`. `ThemeMode` moved to `domain/model`; per-tracker race serialised behind `TrackerRepository.toggleMutex`; new `TimestampRecordDao.stopAllRunning` SQL update lets `stopAll()` issue a single transactional write; `ThemePreferencesRepository` now receives an injected `DataStore<Preferences>` instead of a raw `Context`; `getRecordsForTracker` is cached per-id via `shareIn`. Build + 16 unit tests pass.
+9. **E2** — DONE (this commit). Extracted `TrackerFormDialog` from the duplicate Add/Edit dialogs; lifted the color palette to a top-level `TRACKER_COLOR_OPTIONS` constant; `ColorChipGrid` helper renders the 5×2 chip grid once. `AddTrackerDialog` / `EditTrackerDialog` survive as thin wrappers so the 5 callsites are unchanged. Build + 16 unit tests pass.
 
-D1, E2/E3/E4/E7, F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), G1 (R8), H queued. Recommend `/clear` before tackling.
+D1, E3/E4/E7, F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), G1 (R8), H queued. Recommend `/clear` before tackling.
 
 ---
 

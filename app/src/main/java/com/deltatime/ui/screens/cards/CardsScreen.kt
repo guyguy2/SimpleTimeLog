@@ -296,14 +296,54 @@ private fun FabMenuItem(
     }
 }
 
+private val TRACKER_COLOR_OPTIONS: List<Pair<String, String>> = listOf(
+    "#F44336" to "Red",
+    "#E91E63" to "Pink",
+    "#9C27B0" to "Purple",
+    "#3F51B5" to "Indigo",
+    "#2196F3" to "Blue",
+    "#00BCD4" to "Cyan",
+    "#009688" to "Teal",
+    "#4CAF50" to "Green",
+    "#FF9800" to "Orange",
+    "#FF5722" to "Deep Orange"
+)
+
 @Composable
 fun AddTrackerDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String?, String?) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf("") }
-    var selectedColorIndex by remember { mutableIntStateOf(-1) }
+    TrackerFormDialog(
+        title = "Create Tracker",
+        confirmLabel = "Create",
+        initialName = "",
+        initialEmoji = null,
+        initialColorHex = null,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm
+    )
+}
+
+@Composable
+private fun TrackerFormDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    initialEmoji: String?,
+    initialColorHex: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String?, String?) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var emoji by remember { mutableStateOf(initialEmoji ?: "") }
+    var selectedColorIndex by remember {
+        mutableIntStateOf(
+            initialColorHex?.let { hex ->
+                TRACKER_COLOR_OPTIONS.indexOfFirst { it.first.equals(hex, ignoreCase = true) }
+            } ?: -1
+        )
+    }
     val nameFocusRequester = remember { FocusRequester() }
     val emojiFocusRequester = remember { FocusRequester() }
 
@@ -311,22 +351,15 @@ fun AddTrackerDialog(
         nameFocusRequester.requestFocus()
     }
 
-    val colorOptions = listOf(
-        "#F44336" to "Red",
-        "#E91E63" to "Pink",
-        "#9C27B0" to "Purple",
-        "#3F51B5" to "Indigo",
-        "#2196F3" to "Blue",
-        "#00BCD4" to "Cyan",
-        "#009688" to "Teal",
-        "#4CAF50" to "Green",
-        "#FF9800" to "Orange",
-        "#FF5722" to "Deep Orange"
-    )
+    fun submitIfValid() {
+        if (name.isBlank()) return
+        val colorHex = TRACKER_COLOR_OPTIONS.getOrNull(selectedColorIndex)?.first
+        onConfirm(name, emoji.ifBlank { null }, colorHex)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Tracker") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -346,14 +379,7 @@ fun AddTrackerDialog(
                     label = { Text("Emoji (optional)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (name.isNotBlank()) {
-                                val colorHex = if (selectedColorIndex >= 0) colorOptions[selectedColorIndex].first else null
-                                onConfirm(name, emoji.ifBlank { null }, colorHex)
-                            }
-                        }
-                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitIfValid() }),
                     modifier = Modifier.focusRequester(emojiFocusRequester)
                 )
 
@@ -363,47 +389,20 @@ fun AddTrackerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    colorOptions.take(5).forEachIndexed { index, (hex, label) ->
-                        ColorChip(
-                            colorHex = hex,
-                            colorName = label,
-                            isSelected = selectedColorIndex == index,
-                            onClick = {
-                                selectedColorIndex = if (selectedColorIndex == index) -1 else index
-                            }
-                        )
+                ColorChipGrid(
+                    selectedIndex = selectedColorIndex,
+                    onSelect = { index ->
+                        selectedColorIndex = if (selectedColorIndex == index) -1 else index
                     }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    colorOptions.drop(5).forEachIndexed { index, (hex, label) ->
-                        ColorChip(
-                            colorHex = hex,
-                            colorName = label,
-                            isSelected = selectedColorIndex == index + 5,
-                            onClick = {
-                                selectedColorIndex = if (selectedColorIndex == index + 5) -1 else index + 5
-                            }
-                        )
-                    }
-                }
+                )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    val colorHex = if (selectedColorIndex >= 0) colorOptions[selectedColorIndex].first else null
-                    onConfirm(name, emoji.ifBlank { null }, colorHex)
-                },
+                onClick = { submitIfValid() },
                 enabled = name.isNotBlank()
             ) {
-                Text("Create")
+                Text(confirmLabel)
             }
         },
         dismissButton = {
@@ -412,6 +411,31 @@ fun AddTrackerDialog(
             }
         }
     )
+}
+
+@Composable
+private fun ColorChipGrid(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(0 to 5, 5 to 10).forEach { (start, end) ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                for (index in start until end) {
+                    val (hex, label) = TRACKER_COLOR_OPTIONS[index]
+                    ColorChip(
+                        colorHex = hex,
+                        colorName = label,
+                        isSelected = selectedIndex == index,
+                        onClick = { onSelect(index) }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -636,116 +660,14 @@ fun EditTrackerDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String?, String?) -> Unit
 ) {
-    val colorOptions = listOf(
-        "#F44336" to "Red",
-        "#E91E63" to "Pink",
-        "#9C27B0" to "Purple",
-        "#3F51B5" to "Indigo",
-        "#2196F3" to "Blue",
-        "#00BCD4" to "Cyan",
-        "#009688" to "Teal",
-        "#4CAF50" to "Green",
-        "#FF9800" to "Orange",
-        "#FF5722" to "Deep Orange"
-    )
-
-    var name by remember { mutableStateOf(initialName) }
-    var emoji by remember { mutableStateOf(initialEmoji ?: "") }
-    var selectedColorIndex by remember {
-        mutableIntStateOf(
-            initialColorHex?.let { hex ->
-                colorOptions.indexOfFirst { it.first.equals(hex, ignoreCase = true) }
-            } ?: -1
-        )
-    }
-    val nameFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        nameFocusRequester.requestFocus()
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit Tracker") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (name.isNotBlank()) {
-                                val colorHex = if (selectedColorIndex >= 0) colorOptions[selectedColorIndex].first else null
-                                onConfirm(name, emoji.ifBlank { null }, colorHex)
-                            }
-                        }
-                    ),
-                    modifier = Modifier.focusRequester(nameFocusRequester)
-                )
-                OutlinedTextField(
-                    value = emoji,
-                    onValueChange = { emoji = it },
-                    label = { Text("Emoji (optional)") },
-                    singleLine = true
-                )
-
-                Text(
-                    text = "Color (optional)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    colorOptions.take(5).forEachIndexed { index, (hex, label) ->
-                        ColorChip(
-                            colorHex = hex,
-                            colorName = label,
-                            isSelected = selectedColorIndex == index,
-                            onClick = {
-                                selectedColorIndex = if (selectedColorIndex == index) -1 else index
-                            }
-                        )
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    colorOptions.drop(5).forEachIndexed { index, (hex, label) ->
-                        ColorChip(
-                            colorHex = hex,
-                            colorName = label,
-                            isSelected = selectedColorIndex == index + 5,
-                            onClick = {
-                                selectedColorIndex = if (selectedColorIndex == index + 5) -1 else index + 5
-                            }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val colorHex = if (selectedColorIndex >= 0) colorOptions[selectedColorIndex].first else null
-                    onConfirm(name, emoji.ifBlank { null }, colorHex)
-                },
-                enabled = name.isNotBlank()
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
+    TrackerFormDialog(
+        title = "Edit Tracker",
+        confirmLabel = "Save",
+        initialName = initialName,
+        initialEmoji = initialEmoji,
+        initialColorHex = initialColorHex,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm
     )
 }
 
