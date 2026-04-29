@@ -174,7 +174,7 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 2. **A1 + E14** — DONE in commit `3db8d41`.
 3. **A2** — DONE in commit `11f790b`.
 4. **A3 + E11** — DONE in commit `8d6d0cc`.
-5. **P1–P5** — DONE in commit pending. Inverts TL-2 / part of MN-2; flagged in commit body.
+5. **P1–P5** — DONE in commit `7208c69`. Inverts TL-2 / part of MN-2; flagged in commit body.
 
 C, D, E (rest), F, G, H queued for future chunks. Recommend `/clear` before tackling them.
 
