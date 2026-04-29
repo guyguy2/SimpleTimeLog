@@ -31,5 +31,5 @@ interface TimestampRecordDao {
     suspend fun deleteRecordById(recordId: Long)
 
     @Query("SELECT * FROM timestamp_records WHERE trackerId = :trackerId AND endTimestamp IS NOT NULL ORDER BY startTimestamp DESC LIMIT :limit")
-    suspend fun getCompletedRecords(trackerId: Long, limit: Int = 10): List<TimestampRecordEntity>
+    suspend fun getCompletedRecords(trackerId: Long, limit: Int): List<TimestampRecordEntity>
 }

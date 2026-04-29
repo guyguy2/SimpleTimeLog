@@ -48,9 +48,9 @@ class TrackerRepository @Inject constructor(
                     else -> TrackerState.Idle
                 }
 
-                val averageDelta = if (completedRecords.isNotEmpty()) {
-                    val avgMs = completedRecords.mapNotNull { it.deltaDurationMs }.average()
-                    avgMs.toLong().milliseconds
+                val deltaList = completedRecords.mapNotNull { it.deltaDurationMs }
+                val averageDelta = if (deltaList.isNotEmpty()) {
+                    (deltaList.sum() / deltaList.size).milliseconds
                 } else null
 
                 val today = LocalDate.now()
@@ -77,50 +77,6 @@ class TrackerRepository @Inject constructor(
                 )
             }
         }
-    }
-
-    suspend fun getTrackerById(id: Long): Tracker? {
-        val trackerEntity = trackerDao.getTrackerById(id) ?: return null
-        val runningRecord = timestampRecordDao.getRunningRecord(id)
-        val completedRecords = timestampRecordDao.getCompletedRecords(id)
-
-        val state = when {
-            runningRecord != null -> TrackerState.Running(
-                since = Instant.ofEpochMilli(runningRecord.startTimestamp)
-            )
-            completedRecords.isNotEmpty() -> TrackerState.Completed(
-                lastDelta = (completedRecords.first().deltaDurationMs ?: 0).milliseconds
-            )
-            else -> TrackerState.Idle
-        }
-
-        val averageDelta = if (completedRecords.isNotEmpty()) {
-            val avgMs = completedRecords.mapNotNull { it.deltaDurationMs }.average()
-            avgMs.toLong().milliseconds
-        } else null
-
-        val today = LocalDate.now()
-        val todayRecords = completedRecords.count { record ->
-            val recordDate = Instant.ofEpochMilli(record.startTimestamp)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-            recordDate == today
-        }
-
-        return Tracker(
-            id = trackerEntity.id,
-            name = trackerEntity.name,
-            emoji = trackerEntity.emoji,
-            color = trackerEntity.colorHex?.let { parseColor(it) },
-            state = state,
-            currentStartTime = runningRecord?.let {
-                Instant.ofEpochMilli(it.startTimestamp)
-            },
-            lastDelta = completedRecords.firstOrNull()?.deltaDurationMs?.milliseconds,
-            averageDelta = averageDelta,
-            totalRecords = completedRecords.size,
-            todayRecords = todayRecords
-        )
     }
 
     suspend fun createTracker(name: String, emoji: String? = null, colorHex: String? = null): Long {
