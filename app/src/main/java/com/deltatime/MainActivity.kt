@@ -29,7 +29,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.deltatime.data.repository.ThemeMode
+import com.deltatime.domain.model.ThemeMode
 import com.deltatime.ui.screens.cards.CardsScreen
 import com.deltatime.ui.screens.dashboard.DashboardScreen
 import com.deltatime.ui.screens.gestural.GesturalScreen

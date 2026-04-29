@@ -12,6 +12,8 @@ import com.deltatime.domain.model.TrackerState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,6 +26,8 @@ class TrackerRepository @Inject constructor(
     private val trackerDao: TrackerDao,
     private val timestampRecordDao: TimestampRecordDao
 ) {
+    private val toggleMutex = Mutex()
+
     fun getAllTrackers(): Flow<List<Tracker>> {
         return combine(
             trackerDao.getAllTrackers(),
@@ -109,21 +113,21 @@ class TrackerRepository @Inject constructor(
         }
     }
 
-    suspend fun startTracker(trackerId: Long): Long {
+    suspend fun startTracker(trackerId: Long): Long = toggleMutex.withLock {
         val runningRecord = timestampRecordDao.getRunningRecord(trackerId)
         if (runningRecord != null) {
-            return runningRecord.id
+            return@withLock runningRecord.id
         }
 
         val record = TimestampRecordEntity(
             trackerId = trackerId,
             startTimestamp = System.currentTimeMillis()
         )
-        return timestampRecordDao.insertRecord(record)
+        timestampRecordDao.insertRecord(record)
     }
 
-    suspend fun stopTracker(trackerId: Long) {
-        val runningRecord = timestampRecordDao.getRunningRecord(trackerId) ?: return
+    suspend fun stopTracker(trackerId: Long) = toggleMutex.withLock {
+        val runningRecord = timestampRecordDao.getRunningRecord(trackerId) ?: return@withLock
         val endTime = System.currentTimeMillis()
         val delta = endTime - runningRecord.startTimestamp
 
@@ -134,13 +138,26 @@ class TrackerRepository @Inject constructor(
         timestampRecordDao.updateRecord(updatedRecord)
     }
 
-    suspend fun toggleTracker(trackerId: Long) {
+    suspend fun toggleTracker(trackerId: Long) = toggleMutex.withLock {
         val runningRecord = timestampRecordDao.getRunningRecord(trackerId)
         if (runningRecord != null) {
-            stopTracker(trackerId)
+            val endTime = System.currentTimeMillis()
+            val delta = endTime - runningRecord.startTimestamp
+            timestampRecordDao.updateRecord(
+                runningRecord.copy(endTimestamp = endTime, deltaDurationMs = delta)
+            )
         } else {
-            startTracker(trackerId)
+            timestampRecordDao.insertRecord(
+                TimestampRecordEntity(
+                    trackerId = trackerId,
+                    startTimestamp = System.currentTimeMillis()
+                )
+            )
         }
+    }
+
+    suspend fun stopAllRunning(): Int = toggleMutex.withLock {
+        timestampRecordDao.stopAllRunning(endTime = System.currentTimeMillis())
     }
 
     fun getTimelineEvents(): Flow<List<TimelineDayGroup>> {

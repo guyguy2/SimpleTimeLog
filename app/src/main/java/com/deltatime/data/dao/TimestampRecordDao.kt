@@ -29,4 +29,11 @@ interface TimestampRecordDao {
 
     @Query("SELECT * FROM timestamp_records WHERE trackerId = :trackerId AND endTimestamp IS NOT NULL ORDER BY startTimestamp DESC LIMIT :limit")
     suspend fun getCompletedRecords(trackerId: Long, limit: Int): List<TimestampRecordEntity>
+
+    @Query(
+        "UPDATE timestamp_records " +
+            "SET endTimestamp = :endTime, deltaDurationMs = :endTime - startTimestamp " +
+            "WHERE endTimestamp IS NULL"
+    )
+    suspend fun stopAllRunning(endTime: Long): Int
 }

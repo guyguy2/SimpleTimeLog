@@ -3,13 +3,12 @@ package com.deltatime.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.deltatime.data.repository.ThemeMode
 import com.deltatime.data.repository.ThemePreferencesRepository
+import com.deltatime.domain.model.ThemeMode
 import com.deltatime.data.repository.TrackerRepository
 import com.deltatime.domain.model.TimelineDayGroup
 import com.deltatime.domain.model.TimestampRecord
 import com.deltatime.domain.model.Tracker
-import com.deltatime.domain.model.TrackerState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -17,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -96,9 +96,19 @@ class TrackerViewModel @Inject constructor(
         repository.stopTracker(trackerId)
     }
 
-    fun getRecordsForTracker(trackerId: Long): Flow<List<TimestampRecord>> {
-        return repository.getRecordsForTracker(trackerId)
-    }
+    private val recordsCache = mutableMapOf<Long, Flow<List<TimestampRecord>>>()
+
+    fun getRecordsForTracker(trackerId: Long): Flow<List<TimestampRecord>> =
+        synchronized(recordsCache) {
+            recordsCache.getOrPut(trackerId) {
+                repository.getRecordsForTracker(trackerId)
+                    .shareIn(
+                        scope = viewModelScope,
+                        started = SharingStarted.WhileSubscribed(5_000),
+                        replay = 1
+                    )
+            }
+        }
 
     fun deleteRecord(recordId: Long) = safeLaunch("Failed to delete record") {
         repository.deleteRecord(recordId)
@@ -134,9 +144,8 @@ class TrackerViewModel @Inject constructor(
     }
 
     fun stopAll() = safeLaunch("Failed to stop trackers") {
-        val running = trackers.value.filter { it.state is TrackerState.Running }
-        running.forEach { repository.stopTracker(it.id) }
-        _userMessage.send("Stopped ${running.size} tracker(s)")
+        val stopped = repository.stopAllRunning()
+        _userMessage.send("Stopped $stopped tracker(s)")
     }
 
     private companion object {

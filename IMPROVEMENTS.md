@@ -103,18 +103,18 @@ Re-audit verified each numbered item in §1-14 against current code. Items class
 
 | Id | Title | Evidence | In minimal scope? |
 |----|-------|----------|-------------------|
-| E1 | `ThemeMode` in data layer (M2) | `data/repository/ThemePreferencesRepository.kt` | No |
+| E1 | `ThemeMode` in data layer (M2) | DONE — moved to `domain/model/ThemeMode.kt`; `ThemePreferencesRepository`, `TrackerViewModel`, `MainActivity` now import from `com.deltatime.domain.model.ThemeMode` | — |
 | E2 | Add/Edit dialog duplicated (M3 + QW4) | `CardsScreen.kt:302,316,644,651` | No |
 | E3 | ViewModel as composable param (M7) | many screens | No |
 | E4 | No `ITrackerRepository` interface (M8) | `data/repository/TrackerRepository.kt` | No |
 | E5 | Snackbar `LaunchedEffect(Unit)` key (M9) | DONE — switched to `LaunchedEffect(viewModel)` so the collector survives recompositions triggered by theme changes (`MainActivity.kt`) | — |
 | E7 | No use-case layer (L2) | `domain/` only models | No |
-| E8 | No mutex on start/stop tracker race (L5) | `TrackerRepository.kt:157-180` | No |
-| E9 | `stopAll()` issues N sequential writes | `TrackerViewModel.kt:142+`, `TrackerRepository` | No |
-| E10 | `ThemePreferencesRepository` takes raw `Context` | `di/DatabaseModule.kt:42-46` | No |
+| E8 | No mutex on start/stop tracker race (L5) | DONE — `TrackerRepository` now holds a class-level `Mutex` (`toggleMutex`); `startTracker`, `stopTracker`, `toggleTracker`, and the new `stopAllRunning` all execute under `withLock`. Rapid taps serialize correctly. | — |
+| E9 | `stopAll()` issues N sequential writes | DONE — added `TimestampRecordDao.stopAllRunning(endTime: Long): Int` (single SQL `UPDATE … WHERE endTimestamp IS NULL` setting `endTimestamp` and `deltaDurationMs = endTime - startTimestamp` atomically). Repository wraps in mutex; ViewModel `stopAll()` reports the affected-row count. | — |
+| E10 | `ThemePreferencesRepository` takes raw `Context` | DONE — Hilt module now provides `DataStore<Preferences>` via a top-level `Context.settingsDataStore` extension; repository constructor takes `DataStore<Preferences>` instead of `Context`. The redundant `provideThemePreferencesRepository` provider was deleted (Hilt resolves via `@Inject` constructor). | — |
 | E11 | Color parsing duplicated repo vs `ColorChip` | DONE — extracted `parseColorHex(hex: String?): Color?` to `ui/util/ColorUtils.kt`. Repo no longer parses (passes hex through). `ColorChip` and all UI callsites use the util. | — |
 | E12 | Unused `getAllRunningRecords()` DAO query | DONE — deleted from `TimestampRecordDao`; no callers remained | — |
-| E13 | `getRecordsForTracker` recreates Flow per call | `RecordHistorySheet.kt:31` | No |
+| E13 | `getRecordsForTracker` recreates Flow per call | DONE — `TrackerViewModel.getRecordsForTracker` now memoises a `shareIn(viewModelScope, WhileSubscribed(5_000), replay = 1)` Flow per `trackerId` in a synchronised `recordsCache` map. RecordHistorySheet receives the same Flow instance across recompositions, so the underlying Room subscription is reused. | — |
 | E14 | State derivation duplicated in repo | DONE — eliminated by deleting dead `Repository.getTrackerById` (see A1) | — |
 
 #### F. Testing infra (M)
@@ -176,9 +176,10 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 4. **A3 + E11** — DONE in commit `8d6d0cc`.
 5. **P1–P5** — DONE in commit `7208c69`. Inverts TL-2 / part of MN-2; flagged in commit body.
 6. **C1 + D2 + D3 + E5 + E12** — DONE in commit `8861baa`. A11y role on timeline rows, scroll-stable shared infinite transitions, ActivityBarChart `key()`, snackbar `LaunchedEffect` keyed on `viewModel`, dead DAO query removed.
-7. **F1 + F2 + F3 (pure-fn) + G2** — DONE (this commit). Test deps wired (`coroutines-test` / `turbine` / `mockk` / `hilt-android-testing` + `kspAndroidTest`); 16 JVM unit tests for `formatDuration` + `formatStartTime`; explicit Auto Backup / D2D include rules for the Room db (`deltatime_database`) and DataStore file (`datastore/settings.preferences_pb`).
+7. **F1 + F2 + F3 (pure-fn) + G2** — DONE in commit `758b68e`. Test deps wired (`coroutines-test` / `turbine` / `mockk` / `hilt-android-testing` + `kspAndroidTest`); 16 JVM unit tests for `formatDuration` + `formatStartTime`; explicit Auto Backup / D2D include rules for the Room db (`deltatime_database`) and DataStore file (`datastore/settings.preferences_pb`).
+8. **E1 + E8 + E9 + E10 + E13** — DONE (this commit). `ThemeMode` moved to `domain/model`; per-tracker race serialised behind `TrackerRepository.toggleMutex`; new `TimestampRecordDao.stopAllRunning` SQL update lets `stopAll()` issue a single transactional write; `ThemePreferencesRepository` now receives an injected `DataStore<Preferences>` instead of a raw `Context`; `getRecordsForTracker` is cached per-id via `shareIn`. Build + 16 unit tests pass.
 
-D1, E (rest), F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), G1 (R8), H queued. Recommend `/clear` before tackling.
+D1, E2/E3/E4/E7, F (Repository / ViewModel / timeline-grouping coverage, custom HiltTestRunner), G1 (R8), H queued. Recommend `/clear` before tackling.
 
 ---
 
