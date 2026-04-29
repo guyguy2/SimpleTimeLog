@@ -1,0 +1,479 @@
+package com.deltatime.ui.screens.dashboard
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.deltatime.domain.model.Tracker
+import com.deltatime.domain.model.TrackerState
+import com.deltatime.ui.components.formatDuration
+import com.deltatime.ui.screens.cards.AddTrackerDialog
+import com.deltatime.ui.viewmodel.TrackerViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(
+    viewModel: TrackerViewModel = hiltViewModel()
+) {
+    val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    var showAddDialog by remember { mutableStateOf(false) }
+    var expandedTrackerId by remember { mutableStateOf<Long?>(null) }
+
+    val totalRecords = trackers.sumOf { it.totalRecords }
+    val todayRecords = trackers.sumOf { it.todayRecords }
+    val averages = trackers.mapNotNull { it.averageDelta }
+    val overallAverage = if (averages.isNotEmpty()) {
+        averages.reduce { acc, duration -> acc + duration } / averages.size
+    } else null
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true }
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add tracker")
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(padding)
+        ) {
+            item {
+                Text(
+                    text = "Dashboard",
+                    style = MaterialTheme.typography.headlineMedium
+                )
+            }
+
+            // Summary cards
+            item {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SummaryCard(
+                        title = "Today",
+                        value = todayRecords.toString(),
+                        subtitle = "records",
+                        icon = Icons.Rounded.CalendarToday
+                    )
+                    SummaryCard(
+                        title = "All Time",
+                        value = totalRecords.toString(),
+                        subtitle = "total records",
+                        icon = Icons.Rounded.AllInclusive
+                    )
+                    if (overallAverage != null) {
+                        SummaryCard(
+                            title = "Average",
+                            value = formatDuration(overallAverage),
+                            subtitle = "across all trackers",
+                            icon = Icons.Rounded.TrendingUp
+                        )
+                    }
+                }
+            }
+
+            // Bar chart - only show when there are trackers with records
+            val trackersWithRecords = trackers.filter { it.totalRecords > 0 }
+            if (trackersWithRecords.isNotEmpty()) {
+                item {
+                    ActivityBarChart(trackers = trackersWithRecords)
+                }
+            }
+
+            // Tracker list header
+            item {
+                Text(
+                    text = "Trackers",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            if (trackers.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "No trackers yet",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        FilledTonalButton(onClick = { showAddDialog = true }) {
+                            Text("Create your first tracker")
+                        }
+                    }
+                }
+            } else {
+                items(trackers, key = { it.id }) { tracker ->
+                    ExpandableTrackerRow(
+                        tracker = tracker,
+                        isExpanded = expandedTrackerId == tracker.id,
+                        onToggleExpand = {
+                            expandedTrackerId = if (expandedTrackerId == tracker.id) null else tracker.id
+                        },
+                        onToggleTimer = { viewModel.toggleTracker(tracker.id) }
+                    )
+                }
+            }
+        }
+
+        if (showAddDialog) {
+            AddTrackerDialog(
+                onDismiss = { showAddDialog = false },
+                onConfirm = { name, emoji, colorHex ->
+                    viewModel.createTracker(name, emoji, colorHex)
+                    showAddDialog = false
+                }
+            )
+        }
+    }
+}
+
+// -- Summary Card --
+
+@Composable
+fun SummaryCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    icon: ImageVector
+) {
+    ElevatedCard(
+        modifier = Modifier.width(160.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+// -- Activity Bar Chart --
+
+@Composable
+fun ActivityBarChart(trackers: List<Tracker>) {
+    val maxRecords = trackers.maxOf { it.totalRecords }
+
+    // Animate bars appearing
+    var animationTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animationTriggered = true }
+
+    Card(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Activity",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            trackers.forEach { tracker ->
+                val targetFraction = if (maxRecords > 0) {
+                    tracker.totalRecords.toFloat() / maxRecords.toFloat()
+                } else 0f
+
+                val animatedFraction by animateFloatAsState(
+                    targetValue = if (animationTriggered) targetFraction else 0f,
+                    animationSpec = tween(durationMillis = 600),
+                    label = "bar_${tracker.id}"
+                )
+
+                val barColor = tracker.color ?: MaterialTheme.colorScheme.primary
+                val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                val textMeasurer = rememberTextMeasurer()
+                val countStyle = MaterialTheme.typography.labelSmall
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    // Label: emoji + name
+                    Text(
+                        text = buildString {
+                            if (tracker.emoji != null) append(tracker.emoji).append(" ")
+                            append(tracker.name)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.width(100.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Bar + count
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(24.dp)
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val barWidth = size.width * animatedFraction
+                            // Draw bar
+                            drawRoundRect(
+                                color = barColor,
+                                topLeft = Offset.Zero,
+                                size = Size(barWidth.coerceAtLeast(4f), size.height),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            // Draw count text at end of bar
+                            val countText = tracker.totalRecords.toString()
+                            val measuredText = textMeasurer.measure(
+                                text = countText,
+                                style = countStyle
+                            )
+                            val textX = barWidth + 6.dp.toPx()
+                            val textY = (size.height - measuredText.size.height) / 2f
+                            if (textX + measuredText.size.width <= size.width) {
+                                drawText(
+                                    textLayoutResult = measuredText,
+                                    color = onSurfaceVariant,
+                                    topLeft = Offset(textX, textY)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -- Expandable Tracker Row --
+
+@Composable
+fun ExpandableTrackerRow(
+    tracker: Tracker,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onToggleTimer: () -> Unit
+) {
+    val isRunning = tracker.state is TrackerState.Running
+
+    // Determine performance comparison
+    val performanceInfo = remember(tracker.lastDelta, tracker.averageDelta) {
+        val lastDelta = tracker.lastDelta
+        val avgDelta = tracker.averageDelta
+        if (lastDelta != null && avgDelta != null && avgDelta.inWholeMilliseconds > 0) {
+            val diffMs = lastDelta.inWholeMilliseconds - avgDelta.inWholeMilliseconds
+            val percentDiff = (diffMs.toDouble() / avgDelta.inWholeMilliseconds * 100).toInt()
+            when {
+                percentDiff < 0 -> PerformanceInfo.Faster(kotlin.math.abs(percentDiff))
+                percentDiff > 0 -> PerformanceInfo.Slower(percentDiff)
+                else -> null
+            }
+        } else null
+    }
+
+    // Color the average text based on performance
+    val averageColor = when (performanceInfo) {
+        is PerformanceInfo.Faster -> MaterialTheme.colorScheme.tertiary
+        is PerformanceInfo.Slower -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+    ) {
+        Column {
+            // Collapsed row - always visible
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (tracker.emoji != null) {
+                    Text(
+                        text = tracker.emoji,
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tracker.name,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        Text(
+                            text = "${tracker.totalRecords} total",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (tracker.averageDelta != null) {
+                            Text(
+                                text = "Avg: ${formatDuration(tracker.averageDelta)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = averageColor
+                            )
+                        }
+                    }
+                }
+
+                // Start/stop button
+                IconButton(
+                    onClick = onToggleTimer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isRunning) "Stop" else "Start",
+                        tint = if (isRunning) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                    )
+                }
+            }
+
+            // Expanded details
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider()
+
+                    // Last delta
+                    if (tracker.lastDelta != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Last duration",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = formatDuration(tracker.lastDelta),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+
+                    // Today's count
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Today",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${tracker.todayRecords} records",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    // Performance comparison
+                    if (performanceInfo != null) {
+                        val comparisonColor = when (performanceInfo) {
+                            is PerformanceInfo.Faster -> MaterialTheme.colorScheme.tertiary
+                            is PerformanceInfo.Slower -> MaterialTheme.colorScheme.error
+                        }
+                        val comparisonText = when (performanceInfo) {
+                            is PerformanceInfo.Faster -> "${performanceInfo.percent}% faster than average"
+                            is PerformanceInfo.Slower -> "${performanceInfo.percent}% slower than average"
+                        }
+                        Text(
+                            text = comparisonText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = comparisonColor
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private sealed interface PerformanceInfo {
+    data class Faster(val percent: Int) : PerformanceInfo
+    data class Slower(val percent: Int) : PerformanceInfo
+}

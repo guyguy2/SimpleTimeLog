@@ -1,0 +1,367 @@
+package com.deltatime.ui.screens.gestural
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.deltatime.domain.model.Tracker
+import com.deltatime.domain.model.TrackerState
+import com.deltatime.ui.components.formatDuration
+import com.deltatime.ui.screens.cards.AddTrackerDialog
+import com.deltatime.ui.viewmodel.TrackerViewModel
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GesturalScreen(
+    viewModel: TrackerViewModel = hiltViewModel()
+) {
+    val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showStopAllDialog by remember { mutableStateOf(false) }
+    val running = trackers.filter { it.state is TrackerState.Running }
+    val idle = trackers.filter { it.state !is TrackerState.Running }
+
+    Scaffold(
+        floatingActionButton = {
+            if (running.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { showStopAllDialog = true }
+                ) {
+                    Icon(Icons.Rounded.StopCircle, contentDescription = "Stop all")
+                }
+            } else {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true }
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add tracker")
+                }
+            }
+        }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (trackers.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "No trackers yet",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    FilledTonalButton(onClick = { showAddDialog = true }) {
+                        Text("Create your first tracker")
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (running.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Running",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                        items(running, key = { it.id }) { tracker ->
+                            SwipeableTrackerRow(
+                                tracker = tracker,
+                                onStart = { viewModel.startTracker(tracker.id) },
+                                onStop = { viewModel.stopTracker(tracker.id) },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+
+                    if (idle.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Ready",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                        items(idle, key = { it.id }) { tracker ->
+                            SwipeableTrackerRow(
+                                tracker = tracker,
+                                onStart = { viewModel.startTracker(tracker.id) },
+                                onStop = { viewModel.stopTracker(tracker.id) },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showAddDialog) {
+            AddTrackerDialog(
+                onDismiss = { showAddDialog = false },
+                onConfirm = { name, emoji, colorHex ->
+                    viewModel.createTracker(name, emoji, colorHex)
+                    showAddDialog = false
+                }
+            )
+        }
+
+        if (showStopAllDialog) {
+            AlertDialog(
+                onDismissRequest = { showStopAllDialog = false },
+                title = { Text("Stop all trackers?") },
+                text = { Text("This will stop ${running.size} running tracker(s).") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.stopAll()
+                            showStopAllDialog = false
+                        }
+                    ) {
+                        Text("Stop all", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showStopAllDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeableTrackerRow(
+    tracker: Tracker,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isRunning = tracker.state is TrackerState.Running
+    val haptics = LocalHapticFeedback.current
+    val dismissState = rememberSwipeToDismissBoxState()
+
+    // Handle swipe completion: perform the action, trigger haptics, and reset
+    LaunchedEffect(dismissState.currentValue) {
+        when (dismissState.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                if (!isRunning) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onStart()
+                }
+                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+            }
+            SwipeToDismissBoxValue.EndToStart -> {
+                if (isRunning) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onStop()
+                }
+                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+            }
+            SwipeToDismissBoxValue.Settled -> { /* no-op */ }
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = !isRunning,
+        enableDismissFromEndToStart = isRunning,
+        backgroundContent = {
+            SwipeBackground(
+                dismissDirection = dismissState.dismissDirection,
+                isRunning = isRunning
+            )
+        },
+        modifier = modifier
+    ) {
+        TrackerRowContent(tracker = tracker)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeBackground(
+    dismissDirection: SwipeToDismissBoxValue,
+    isRunning: Boolean
+) {
+    val backgroundColor = when (dismissDirection) {
+        SwipeToDismissBoxValue.StartToEnd -> Color(0xFF4CAF50) // green for start
+        SwipeToDismissBoxValue.EndToStart -> Color(0xFFF44336) // red for stop
+        SwipeToDismissBoxValue.Settled -> Color.Transparent
+    }
+
+    val alignment = when (dismissDirection) {
+        SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+        SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
+        SwipeToDismissBoxValue.Settled -> Alignment.Center
+    }
+
+    val icon = when (dismissDirection) {
+        SwipeToDismissBoxValue.StartToEnd -> Icons.Rounded.PlayArrow
+        SwipeToDismissBoxValue.EndToStart -> Icons.Rounded.Stop
+        SwipeToDismissBoxValue.Settled -> null
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(backgroundColor, MaterialTheme.shapes.medium)
+            .padding(horizontal = 24.dp),
+        contentAlignment = alignment
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+fun TrackerRowContent(
+    tracker: Tracker
+) {
+    val isRunning = tracker.state is TrackerState.Running
+
+    // Animated left border for running trackers
+    val borderColor = if (isRunning) {
+        val infiniteTransition = rememberInfiniteTransition(
+            label = "border_${tracker.id}"
+        )
+        val fraction by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1000),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "border_color_${tracker.id}"
+        )
+        lerp(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.primary,
+            fraction
+        )
+    } else {
+        Color.Transparent
+    }
+
+    // Live elapsed time for running trackers
+    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isRunning) {
+        if (isRunning) {
+            while (true) {
+                delay(1.seconds)
+                currentTime = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val drawBorderModifier = if (isRunning) {
+        Modifier.drawBehind {
+            drawRect(
+                color = borderColor,
+                topLeft = Offset.Zero,
+                size = Size(4.dp.toPx(), size.height)
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(drawBorderModifier),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (tracker.emoji != null) {
+                    Text(
+                        text = tracker.emoji,
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                }
+
+                Text(
+                    text = tracker.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+
+                when (val state = tracker.state) {
+                    is TrackerState.Running -> {
+                        val elapsedMs = currentTime - state.since.toEpochMilli()
+                        Text(
+                            text = formatDuration(elapsedMs.milliseconds),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    is TrackerState.Idle, is TrackerState.Completed -> {
+                        if (tracker.totalRecords > 0) {
+                            Text(
+                                text = "${tracker.totalRecords} records",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Hint text for swipe direction
+            Text(
+                text = if (isRunning) "Swipe left to stop" else "Swipe right to start",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+}

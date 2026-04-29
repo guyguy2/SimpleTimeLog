@@ -1,0 +1,545 @@
+# DeltaTime - Codebase Improvement Report
+
+## 1. Project Overview
+
+DeltaTime is a single-module Android app that measures elapsed time between discrete tap events, letting users track recurring activities (runs, commutes, waits). The tech stack is Kotlin 2.3.20, Jetpack Compose (BOM 2026.03.01), Material 3, Room 2.8.4, Hilt 2.59.2, DataStore 1.2.1, Navigation Compose 2.9.7 (string-based routes), and Kotlin Serialization 1.10.0. The project is a single `:app` module containing data, domain, and UI packages co-located in the same Gradle module, with no KMP targets. It is an early-stage, single-developer project that has a solid foundation but needs several correctness, completeness, and maintainability improvements before it is production-ready.
+
+---
+
+## 2. Architecture and Module Structure
+
+### Issues
+
+**No use-case layer despite the plan calling for one.** `plan.md` describes `RecordTimestampUseCase`, `GetTrackerStatsUseCase`, and `GetAllTrackersUseCase`, but the domain layer contains only models. Business logic (state derivation, average calculation, today-count computation) lives directly in `TrackerRepository`. When the ViewModel needs a new derived value it either re-derives it inline or reaches into the repository, which over time will accumulate complexity there.
+
+Recommendation: Extract at minimum a `GetAllTrackersWithStatsUseCase` that owns the `combine()` + mapping logic currently at `TrackerRepository.kt:28-79`, leaving the repository focused on storage operations.
+
+**The domain model imports a Compose type.** `domain/model/Tracker.kt:4` imports `androidx.compose.ui.graphics.Color`. Domain models must not depend on UI frameworks. This prevents the domain from being tested on the JVM without Compose, and would block any future KMP target.
+
+```kotlin
+// Before (domain/model/Tracker.kt)
+import androidx.compose.ui.graphics.Color
+data class Tracker(
+    ...
+    val color: Color?,
+    ...
+)
+
+// After
+data class Tracker(
+    ...
+    val colorHex: String?,   // keep raw string; resolve to Color in the UI layer
+    ...
+)
+```
+
+The same applies to `domain/model/TimelineEvent.kt:4` which also imports `androidx.compose.ui.graphics.Color`.
+
+**`ThemeMode` enum lives in the data layer.** `data/repository/ThemePreferencesRepository.kt:14` declares `enum class ThemeMode { SYSTEM, LIGHT, DARK }`. This is a domain/UI concept. It should be in `domain/model/` or `ui/theme/` so the data layer does not leak presentation concerns.
+
+**Single-module layout is fine at this scale** but there are no convention plugins or buildSrc/included-build helpers. Not a problem now, but worth noting if the project grows.
+
+---
+
+## 3. Dependency Injection
+
+### Issues
+
+**`TrackerRepository` is `@Singleton` but is not bound to an interface.** `data/repository/TrackerRepository.kt:23`. There is no `ITrackerRepository` abstraction. All callers (`TrackerViewModel`) depend on the concrete class. This makes it impossible to swap in a fake or in-memory implementation in tests without a full Hilt test component.
+
+```kotlin
+// Introduce an interface
+interface TrackerRepository {
+    fun getAllTrackers(): Flow<List<Tracker>>
+    suspend fun createTracker(...): Long
+    // ...
+}
+
+// Rename current class
+class TrackerRepositoryImpl @Inject constructor(...) : TrackerRepository
+```
+
+**`ThemePreferencesRepository` is constructed with a raw `Context`.** `di/DatabaseModule.kt:42-46`. This works, but passing `Context` directly and then using it to access DataStore via the property delegate (`Context.dataStore`) means the repository owns the DataStore lifecycle and cannot be easily tested without an Android context. Prefer injecting a `DataStore<Preferences>` directly so the module owns the DataStore construction and the repository is context-free.
+
+**DAO providers in `DatabaseModule` are missing `@Singleton`.** `di/DatabaseModule.kt:31` and `di/DatabaseModule.kt:37`. `provideTrackerDao` and `provideTimestampRecordDao` have no scope annotation, which means Hilt will create new DAO instances per injection point. Room DAOs are lightweight and thread-safe, so this is not a correctness bug, but applying `@Singleton` is consistent and avoids confusion.
+
+---
+
+## 4. Presentation Layer (Compose + ViewModels)
+
+### Issues
+
+**ViewModel is passed as a parameter directly into composables.** Throughout the codebase, composable functions accept `TrackerViewModel` as a parameter (e.g., `CardsScreen.kt:56`, `RecordHistorySheet.kt:28`, `TrackerManagementSheet.kt:434`). The idiomatic pattern is to pass only the state and callbacks (lambdas) that each composable needs. Passing the ViewModel ties the composable to a specific ViewModel type and prevents preview/testing without a real ViewModel instance.
+
+```kotlin
+// Before (CardsScreen.kt:56)
+@Composable
+fun CardsScreen(viewModel: TrackerViewModel = hiltViewModel(), ...)
+
+// After
+@Composable
+fun CardsScreen(
+    trackers: List<Tracker>,
+    onToggle: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    // ...
+)
+// Hoisted at nav entry point only
+```
+
+**`RecordHistorySheet` calls `viewModel.getRecordsForTracker()` inside the composable body.** `RecordHistorySheet.kt:31`. Calling a method that returns a new `Flow` on every recomposition and immediately collecting it is fragile. If recomposition races with collection the flow subscription can be recreated unnecessarily. This should be a `StateFlow` exposed from the ViewModel, or the sheet should receive records as a parameter.
+
+**`stopAll()` in the ViewModel iterates `trackers.value` and issues N sequential `stopTracker` calls.** `TrackerViewModel.kt:143-150`. Each call is a separate coroutine launch with a database write. If N is large, this creates N coroutines. A single repository method `stopAllRunningTrackers()` would be cleaner and allows the database transaction to be atomic.
+
+**Snackbar message collection uses `LaunchedEffect(Unit)` which restarts on configuration change.** `MainActivity.kt:66-74`. `LaunchedEffect(Unit)` is re-entered each time `DeltaTimeApp` is recomposed from scratch (e.g., theme change triggers full recomposition). The `Channel`-based approach is correct for one-shot events, but consider using `LaunchedEffect(viewModel)` as the key, which is stable across recompositions.
+
+**`NavigationBarItem` passes `null` for `contentDescription`.** `MainActivity.kt:118`. Bottom nav icons have no content description, making them inaccessible to TalkBack users (see also Section 12).
+
+**No MVI or clear unidirectional data flow.** The ViewModel exposes `StateFlow` for data and a `Channel` for events, which is a reasonable MVVM pattern. However, UI state for dialogs (`showAddDialog`, `selectedTrackerId`, `fabExpanded`, etc.) is scattered across individual composables using `remember`. If any of these need to survive process death or be reflected in deep links, they cannot. Moving persistent dialog state into the ViewModel and out of local `remember` would be a meaningful improvement for the Cards and Gestural screens.
+
+---
+
+## 5. Data Layer
+
+### Issues
+
+**`getAllTrackers()` loads all records into memory on every emission.** `TrackerRepository.kt:29-30`. `timestampRecordDao.getAllRecords()` returns a `Flow<List<TimestampRecordEntity>>` that emits the entire `timestamp_records` table. For a user with many records across many trackers, this `combine()` will re-process every record every time any record changes. A Room `@Query` joining the two tables, or per-tracker summary queries (count, average, last record), would scale much better.
+
+```sql
+-- Example: get last completed record per tracker in one query
+SELECT t.*, r.deltaDurationMs as lastDelta, r.startTimestamp as lastStart
+FROM trackers t
+LEFT JOIN (
+    SELECT trackerId, deltaDurationMs, startTimestamp,
+           ROW_NUMBER() OVER (PARTITION BY trackerId ORDER BY startTimestamp DESC) as rn
+    FROM timestamp_records WHERE endTimestamp IS NOT NULL
+) r ON r.trackerId = t.id AND r.rn = 1
+WHERE t.isArchived = 0
+```
+
+**Tracker state derivation is duplicated.** `TrackerRepository.kt:38-49` and `TrackerRepository.kt:87-96` contain near-identical logic for deriving `TrackerState` from records. `getTrackerById` is a separate code path that duplicates the mapping from `getAllTrackers`. Extract a private `fun buildTrackerState(runningRecord, completedRecords)` function.
+
+**`averageDelta` silently truncates double to Long.** `TrackerRepository.kt:52-54`:
+
+```kotlin
+val avgMs = completedRecords.mapNotNull { it.deltaDurationMs }.average()
+avgMs.toLong().milliseconds  // loses sub-millisecond precision; also NaN if list is empty after filter
+```
+
+`average()` returns `Double.NaN` if the list is empty (which cannot happen here because of the outer `if`, but the pattern is fragile). Prefer explicit safe computation.
+
+**`getCompletedRecords` has a default `limit = 10` baked into the DAO.** `TimestampRecordDao.kt:33`. `getAllTrackers()` in the repository uses this for average calculation, but when fewer than 10 records exist the limit is fine; when more exist, the average is only over the last 10. The CLAUDE.md says `completedRecords` is used for average - but the DAO silently caps at 10. This will produce incorrect averages once a tracker has more than 10 records.
+
+- For `updateLastRecordNote` (which only needs 1), pass `limit = 1`.
+- For `getTrackerById` average computation, remove the limit or use a dedicated aggregate query.
+
+**`TrackerRepository.parseColor` catches the base `Exception` type.** `TrackerRepository.kt:241-246`. Catching `Exception` instead of `IllegalArgumentException` hides unexpected failures. Use the specific exception type.
+
+**No database migration strategy.** `DeltaTimeDatabase.kt:16` has `exportSchema = false`. This prevents migration testing. Set `exportSchema = true`, commit the schema JSON to source control, and write a migration when schema changes occur.
+
+**`TrackerEntity.createdAt` defaults to `System.currentTimeMillis()` at construction time.** This is fine, but the default is evaluated when the object is created, not when it is written to the database, which can be surprising if instances are created before insertion. The current code does not cache entities before insertion, so it is safe in practice.
+
+---
+
+## 6. Concurrency and Coroutines
+
+### Issues
+
+**`stopAll()` issues N database writes sequentially in a loop.** `TrackerViewModel.kt:144-149`. Each `repository.stopTracker(tracker.id)` call is a `suspend fun` inside a single `viewModelScope.launch`. They run sequentially (one after another). For a user with many running trackers this will block the coroutine for the sum of all write latencies. A single repository method wrapping all stops in one transaction would be correct.
+
+**`startTracker` and `stopTracker` have no mutual exclusion.** `TrackerRepository.kt:157-180`. Both functions read the current running record and then write, with no transaction wrapping the check-then-act. On a fast device this is unlikely to cause issues, but two rapid taps can race. Wrap each in a `@Transaction`-annotated suspend function or use a per-tracker `Mutex`.
+
+**`ThemePreferencesRepository` is called correctly.** DataStore operations are wrapped in `viewModelScope.launch` in the ViewModel and the repository uses `edit` correctly. No issues here.
+
+**All coroutines use `viewModelScope` with its default dispatcher (Main).** Repository calls are `suspend` and Room and DataStore use their own dispatchers internally. However, `System.currentTimeMillis()` is called inside `stopTracker` on whatever dispatcher invokes it - this is fine but worth noting if the function is ever called off the main thread.
+
+**Live timers use `while(true) { delay(1.seconds) }` inside `LaunchedEffect`.** `TrackerCard.kt:137-142`, `GesturalScreen.kt:287-293`, `MinimalScreen.kt:124-130`. This is the correct Compose pattern for polling and cancels automatically when the effect leaves composition. No issues, but note that multiple running trackers will each have their own 1-second ticker. A shared `ticker` flow at the ViewModel level (e.g., `tickerFlow = flow { while(true) { emit(Unit); delay(1.seconds) } }`) would reduce timer overhead for many concurrent running trackers.
+
+---
+
+## 7. Error Handling
+
+### Issues
+
+**No `Result` wrapper or typed errors anywhere.** Repository `suspend` functions throw exceptions on failure (Room will throw on constraint violation, DataStore will throw on IO error). The ViewModel wraps calls in `viewModelScope.launch` with no `try/catch`, so any database exception will crash the app silently (the coroutine is cancelled but no user-visible error is shown). At minimum, critical writes should be wrapped:
+
+```kotlin
+// ViewModel
+fun createTracker(name: String, ...) {
+    viewModelScope.launch {
+        try {
+            repository.createTracker(name, ...)
+            _userMessage.send("Created \"$name\"")
+        } catch (e: Exception) {
+            _userMessage.send("Failed to create tracker")
+        }
+    }
+}
+```
+
+**`parseColor` in the repository swallows all exceptions.** `TrackerRepository.kt:241-246`. It returns `null` on failure, which the UI silently ignores (fallback to `MaterialTheme.colorScheme.primary`). This is acceptable for color parsing, but the broad `catch (e: Exception)` should be narrowed to `IllegalArgumentException`.
+
+**`ThemeMode.valueOf` is wrapped in a try/catch.** `ThemePreferencesRepository.kt:26-29`. This is good defensive coding. No issue.
+
+**User messages are positive-only strings.** The `_userMessage` channel is used exclusively for success confirmations ("Created", "Deleted", "Archived"). There is no error path that surfaces a failure message to the user.
+
+---
+
+## 8. Testing
+
+### Issues
+
+**Test directories use the old scaffold package `com.happypuppy.span`.** `app/src/test/java/com/happypuppy/span/ExampleUnitTest.kt:1` and `app/src/androidTest/java/com/happypuppy/span/ExampleInstrumentedTest.kt:1`. The instrumented test asserts `packageName == "com.happypuppy.span"` which will fail on the current `com.deltatime` build. These are placeholder scaffold tests that have never been updated.
+
+**Zero meaningful test coverage.** There are no tests for:
+- `TrackerRepository` (the most complex class in the codebase, with duplicated logic and subtle bugs like the 10-record average cap)
+- `TrackerViewModel` (state flow emissions, `stopAll` behavior)
+- `formatDuration` utility
+- Timeline grouping logic in `getTimelineEvents()`
+
+Recommended test additions in priority order:
+1. Unit test `formatDuration` in `TrackerCard.kt:213` - pure function, trivial to test
+2. Unit test `TrackerRepository` using an in-memory Room database with `allowMainThreadQueries()`
+3. Unit test `TrackerViewModel` using `Turbine` for Flow assertions and a fake repository
+4. Instrumented test for basic tab navigation
+
+**No test dependencies for ViewModel testing.** `app/build.gradle.kts:80-88` has only `junit` and Espresso. `kotlinx-coroutines-test`, `turbine`, and `mockk` (or `kotlin-test-mock`) are absent.
+
+**No Hilt test support dependencies.** `hilt-android-testing` and the Hilt test runner are absent from the build file, making it impossible to write Hilt-integrated tests without adding them.
+
+---
+
+## 9. Build and Gradle
+
+### Issues
+
+**`isMinifyEnabled = false` in release builds.** `app/build.gradle.kts:27`. Release APKs ship unminified and unobfuscated. For a production app, R8 should be enabled. The default Proguard file is already referenced (line 28-30), so enabling requires only `isMinifyEnabled = true` and `isShrinkResources = true`.
+
+**`exportSchema = false` on the Room database.** `DeltaTimeDatabase.kt:17`. This disables schema export and migration file generation. If the schema ever changes without a migration, the database will crash on existing installs. Recommended: `exportSchema = true` and add the schema export directory to build config.
+
+**No `@Suppress("UnstableApiUsage")` or explicit opt-in for `ExperimentalMaterial3Api` at the module level.** Multiple screens use `@OptIn(ExperimentalMaterial3Api::class)` individually (e.g., `CardsScreen.kt:54`, `GesturalScreen.kt:40`). This is fine but inconsistent - some composables are missing the annotation. Consider adding `freeCompilerArgs += ["-opt-in=androidx.compose.material3.ExperimentalMaterial3Api"]` to the compile options if the project intends to use experimental APIs broadly.
+
+**KSP version `2.3.3` does not match Kotlin `2.3.20`.** `libs.versions.toml:15` (`ksp = "2.3.3"`) vs. `libs.versions.toml:2` (`kotlin = "2.3.20"`). The KSP version prefix must match the Kotlin version exactly (`2.3.20-x.x.x`). This may cause a build warning or failure. The correct entry would be something like `ksp = "2.3.20-1.0.31"` depending on the available KSP release for that Kotlin version.
+
+**`material-icons-extended` is pinned to `1.7.8` outside the BOM.** `libs.versions.toml:6`. The Compose BOM manages `material-icons-extended` versions. Using a hardcoded version may cause mismatches. Remove the explicit `version.ref` and let the BOM manage it:
+
+```toml
+# Before
+androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended", version.ref = "materialIconsExtended" }
+
+# After
+androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+```
+
+**`androidx-lifecycle-runtime-ktx` is declared redundantly.** `app/build.gradle.kts:77` adds `lifecycle-runtime-ktx` explicitly in addition to `lifecycle-runtime-compose` (line 76), which already pulls in lifecycle runtime. The duplicate adds no functionality.
+
+**No convention plugins or buildSrc.** Not a problem for a single-module project, but the project would benefit from extracting compile SDK, Java toolchain, and compose settings into a shared convention if modules are added later.
+
+**`gradle.properties` was not reviewed** - ensure `org.gradle.parallel=true` and `org.gradle.caching=true` are set for faster local builds.
+
+---
+
+## 10. Performance
+
+### Issues
+
+**`rememberInfiniteTransition` created inside `LazyColumn items`.** `CardsScreen.kt:106-118`. An `InfiniteTransition` is created for every running tracker on every recomposition. Because it is inside a `LazyColumn` item with `key = { it.id }`, it will be re-created when items are scrolled off and back on screen, causing a visual restart of the pulse animation. Hoist the transition above the items block or move it inside `TrackerCard`.
+
+**`ActivityBarChart` calls `forEach` inside a `@Composable` function without `key`.** `DashboardScreen.kt:238`. The `trackers.forEach` loop inside the `Canvas` parent creates composable nodes without stable keys, preventing Compose from identifying which items changed across recompositions. Use `LazyColumn` with `items(..., key = { it.id })` or at least a `key(tracker.id)` block.
+
+**`DeltaTimeTheme` always passes `dynamicColor = true` by default, but is called from `MainActivity` without that parameter.** `Theme.kt:36-57`. Dynamic color requires `Build.VERSION.SDK_INT >= S` check at runtime, which is already present. Performance is fine, but note that the dark/light override from `ThemeMode` cannot override dynamic color on Android 12+ because of the precedence order: dynamic color wins over `DarkColorScheme`/`LightColorScheme`. Users who select "Dark" on Android 12+ will still see dynamic color. This is a logic bug, not just a performance issue (see Section 11 in context of Section 4).
+
+Actually, reviewing the theme code more carefully: `MainActivity.kt:58-62` passes `darkTheme` to `DeltaTimeTheme`, and `Theme.kt:41-49` checks `dynamicColor` first. When dynamic color is enabled and the SDK is >= S, the `darkTheme` parameter is still respected (it selects between `dynamicDarkColorScheme` and `dynamicLightColorScheme`). So the behavior is correct - dynamic color adapts to dark mode. No bug here; disregard.
+
+**`Tracker` domain model carries `averageDelta` and `todayRecords` as pre-computed fields.** This means they are re-computed in the `combine()` lambda on every database emission, even when unrelated records change. For a tracker with 10,000 records, the average recalculation on every timestamp insert would be O(N). Move aggregate queries to SQL (`AVG()`, `COUNT()` with date filter) to shift computation to the database engine.
+
+**`material-icons-extended` is a large dependency (~12 MB).** `app/build.gradle.kts:49`. This is acceptable for development but adds significantly to APK size. If a subset of icons is sufficient, consider copying the needed SVG paths as custom `ImageVector` definitions.
+
+---
+
+## 11. Security
+
+### Issues
+
+**No network access.** The app does not request `INTERNET` permission and has no Ktor/Retrofit dependencies. No network security concerns apply.
+
+**`android:allowBackup="true"` in the manifest with empty backup rules.** `AndroidManifest.xml:8` and `res/xml/backup_rules.xml`. Auto-backup is enabled but no include/exclude rules are specified, so the Room database and DataStore preferences will be backed up to Google Drive by default. The tracker data is non-sensitive (local timing data), so this is probably fine, but the `data_extraction_rules.xml` and `backup_rules.xml` files contain only commented-out placeholder text. If user data should not be cloud-backed (e.g., for privacy), set `android:allowBackup="false"` or add explicit exclusion rules.
+
+**No secrets in the codebase.** No API keys, tokens, or credentials were found. Clean.
+
+**Hardcoded color hex strings in UI code.** `CardsScreen.kt:305-314`, `GesturalScreen.kt:221-222`. Raw hex strings like `"#F44336"` and `Color(0xFF4CAF50)` are scattered through UI files. This is not a security issue but a maintainability one - if Material You dynamic color is ever fully adopted, these would be orphaned.
+
+---
+
+## 12. Accessibility and UX
+
+### Issues
+
+**Navigation bar icons have no `contentDescription`.** `MainActivity.kt:118` passes `null` for every `NavigationBarItem` icon. Screen reader users cannot identify which tab they are on. Add descriptions: `contentDescription = "$label tab"`.
+
+**Interactive elements in `TimelineEventRow` use only `.clickable` without a semantic role.** `TimelineScreen.kt:226`. Adding `Modifier.semantics { role = Role.Button }` (or using `Surface(onClick = ...)` instead of `Box + clickable`) would give accessibility services the correct hint.
+
+**`TrackerCard` uses `combinedClickable` without `onLongClickLabel`.** `TrackerCard.kt:47-50`. TalkBack announces "long press" without context. Adding `onLongClickLabel = "Open options"` helps users understand the gesture.
+
+**`ColorChip` has no content description.** `CardsScreen.kt:406-428`. Color selection chips are `Surface(onClick = ...)` with no text or `contentDescription`. Screen reader users cannot identify or select colors.
+
+**The `MinimalScreen` full-screen tap target is a 2000dp ripple with `bounded = false`.** `MinimalScreen.kt:142`. This is intentional for the zen/minimal UX, but the long-press action (`showAddDialog = true`) has no hint label, making it undiscoverable for accessibility users.
+
+**No large-screen or foldable support.** The five tabs are all single-pane vertical lists. On tablets or foldables, a two-pane layout (list + detail) using `material3.adaptive` (already a dependency at `app/build.gradle.kts:48`) would significantly improve the UX. `Screen.kt:13` already defines `TrackerDetail(trackerId)` as a route stub but it is never navigated to.
+
+**`DashboardScreen.SummaryCard` has a fixed `width = 160.dp`.** `DashboardScreen.kt:183`. On small screens (360dp wide) with three cards and `horizontalArrangement = Arrangement.spacedBy(12.dp)`, the third card may be clipped. Use `weight(1f)` or `fillMaxWidth()` inside the `FlowRow` instead.
+
+---
+
+## 13. Code Quality
+
+### Issues
+
+**`Screen.kt` is dead code.** `ui/navigation/Screen.kt` defines a sealed class with `@Serializable` annotations, but the actual `NavHost` in `MainActivity.kt:122-147` uses plain string literals (`"cards"`, `"timeline"`, etc.). The `Screen` class is never referenced. This is explicitly documented in `CLAUDE.md` ("A typed Screen sealed class exists... but is not wired into the actual NavHost"). It should either be wired in (the right fix) or deleted.
+
+**Color parsing duplicated between `TrackerRepository` and `CardsScreen`.** `TrackerRepository.kt:241-246` contains `parseColor()`. `CardsScreen.kt:412-416` (inside `ColorChip`) contains an identical inline try/catch to parse a hex color. Extract this to a shared `parseColorHex(hex: String): Color?` top-level function in a `ui/utils/` or `common/` file.
+
+**`AddTrackerDialog` and `EditTrackerDialog` are nearly identical.** `CardsScreen.kt:290-404` and `CardsScreen.kt:611-728`. Both contain the same `colorOptions` list, the same `Row` of `ColorChip` elements split 5/5, and the same field layout. The only differences are the title ("Create" vs "Edit") and the initial values. Extract a shared `TrackerFormDialog` composable with a `title: String` and `initialValues: TrackerFormState` parameter.
+
+**`colorOptions` list is defined three times.** `CardsScreen.kt:305-316` (in `AddTrackerDialog`), `CardsScreen.kt:619-630` (in `EditTrackerDialog`). Extract to a top-level `val` or companion object constant.
+
+**`formatDuration` uses `String.format` with Java printf format strings.** `TrackerCard.kt:213-222`. This is fine functionally but could use Kotlin string templates with padding for clarity. Minor style issue.
+
+**`hiltViewModel()` default parameter on non-entry-point composables.** Several composables like `TrackerManagementSheet.kt:435` and screen composables declare `viewModel: TrackerViewModel = hiltViewModel()` as a default. This creates an implicit dependency on Hilt at the composable call site, making the composable harder to preview and test. Only the top-level entry composable (e.g., `CardsScreen` when registered in the `NavHost`) should call `hiltViewModel()`; children should receive the ViewModel or its extracted state/callbacks as parameters.
+
+**Unused `getAllRunningRecords()` in `TimestampRecordDao`.** `TimestampRecordDao.kt:15-17`. This query is never called from any repository method. Either use it (e.g., to drive a global "running" indicator in the top bar) or delete it.
+
+**`getRecordsForTracker` is defined on both the DAO and the ViewModel.** `TrackerViewModel.kt:91-93` exposes `getRecordsForTracker(trackerId)` which directly delegates to the repository. Callers (`RecordHistorySheet`) then collect it inline. This is a flow that starts on every call and does not benefit from `stateIn`, meaning the underlying Room query is recreated on each call. Consider caching this as a `StateFlow` per selected tracker or restructuring `RecordHistorySheet` to receive records as a parameter.
+
+---
+
+## 14. Quick Wins vs. Larger Refactors
+
+### Quick Wins (S - hours)
+
+| # | Item | Priority | Effort |
+|---|------|----------|--------|
+| QW1 | Fix test package names (`com.happypuppy.span` -> `com.deltatime`) and fix the instrumented test assertion | P0 | S |
+| QW2 | Add `contentDescription` to all `NavigationBarItem` icons in `MainActivity.kt:118` | P0 | S |
+| QW3 | Narrow `catch (e: Exception)` to `catch (e: IllegalArgumentException)` in `TrackerRepository.parseColor` | P1 | S |
+| QW4 | Extract `colorOptions` list to a top-level constant and remove the two duplicate definitions in `CardsScreen.kt` | P2 | S |
+| QW5 | Remove `androidx-lifecycle-runtime-ktx` duplicate from `app/build.gradle.kts:77` | P2 | S |
+| QW6 | Set `@Singleton` on `provideTrackerDao` and `provideTimestampRecordDao` in `DatabaseModule.kt` | P2 | S |
+| QW7 | Fix `material-icons-extended` to use BOM-managed version (remove `version.ref`) | P2 | S |
+| QW8 | Fix KSP version in `libs.versions.toml` to match Kotlin version (`2.3.20-x.x.x`) | P0 | S |
+| QW9 | Set `exportSchema = true` on `DeltaTimeDatabase` and configure schema export directory in build file | P1 | S |
+| QW10 | Add `onLongClickLabel` to `TrackerCard.combinedClickable` | P2 | S |
+| QW11 | Add `contentDescription` to `ColorChip` surfaces in `CardsScreen.kt` | P2 | S |
+| QW12 | Delete or wire in `ui/navigation/Screen.kt` (currently dead code) | P1 | S |
+
+### Medium Refactors (M - half to one day)
+
+| # | Item | Priority | Effort |
+|---|------|----------|--------|
+| M1 | Remove `androidx.compose.ui.graphics.Color` from domain models (`Tracker.kt`, `TimelineEvent.kt`); store `colorHex: String?` in domain and resolve to `Color` in the repository mapping or UI layer | P0 | M |
+| M2 | Move `ThemeMode` enum out of the data layer into domain or UI | P1 | M |
+| M3 | Extract `TrackerFormDialog` from the duplicate `AddTrackerDialog` / `EditTrackerDialog` composables | P1 | M |
+| M4 | Add `try/catch` (or a `Result` wrapper) around all ViewModel `launch` blocks that call the repository, and surface errors via `_userMessage` | P0 | M |
+| M5 | Replace the 10-record-limit average bug: remove the `limit = 10` default in `getCompletedRecords` and use a dedicated aggregate `@Query` for averages | P0 | M |
+| M6 | Add `testImplementation` dependencies: `kotlinx-coroutines-test`, `turbine`, and at minimum write tests for `formatDuration`, `TrackerRepository` (in-memory Room), and `TrackerViewModel` | P1 | M |
+| M7 | Refactor composable signatures to accept state + lambdas instead of `TrackerViewModel` (start with `RecordHistorySheet` and `TrackerManagementSheet`) | P1 | M |
+| M8 | Introduce `ITrackerRepository` interface and update Hilt binding; create a `FakeTrackerRepository` for tests | P1 | M |
+| M9 | Replace `LaunchedEffect(Unit)` snackbar collector in `MainActivity` with `LaunchedEffect(viewModel)` | P2 | M |
+| M10 | Wire `Screen` typed routes into `NavHost` using Navigation Compose's `@Serializable` typed routes (Nav Compose 2.8+ supports this natively) | P1 | M |
+
+### Larger Refactors (L - multiple days)
+
+| # | Item | Priority | Effort |
+|---|------|----------|--------|
+| L1 | Replace `getAllTrackers()` repository implementation: use SQL aggregate queries instead of loading all records into memory and computing averages in Kotlin. This is needed for correctness (current average is capped at 10) and performance at scale. | P0 | L |
+| L2 | Extract use-case classes (`GetAllTrackersUseCase`, `ToggleTrackerUseCase`, `StopAllTrackersUseCase`) from repository business logic; the repository should only do storage operations | P1 | L |
+| L3 | Add two-pane adaptive layout for large screens using the already-imported `material3.adaptive` library, navigating to `Screen.TrackerDetail` as the detail pane | P2 | L |
+| L4 | Enable R8 minification for release builds and add the required Hilt and Room Proguard rules | P1 | L |
+| L5 | Add per-tracker `Mutex` or `@Transaction` to prevent `startTracker`/`stopTracker` races under rapid taps | P2 | L |
+
+---
+
+### Summary of P0 Issues
+
+1. **Domain models import Compose types** (`Tracker.kt:4`, `TimelineEvent.kt:4`) - blocks testability and future platform portability. Fix: store `colorHex: String?` in domain, resolve to `Color` at the UI boundary.
+
+2. **Average calculation is silently capped at 10 records** due to `getCompletedRecords(trackerId, limit = 10)` being used in `getTrackerById` - this produces incorrect statistics once any tracker exceeds 10 completed records. Fix: use a SQL `AVG()` aggregate query.
+
+3. **No error handling in ViewModel `launch` blocks** - any Room or DataStore exception silently crashes the coroutine with no user feedback and no logging. Fix: wrap all repository calls in `try/catch` and emit error messages via `_userMessage`.
+
+---
+
+## 15. UX/UI Scan (Live Audit)
+
+Live audit performed on Pixel 8 API 34 emulator (1080x2400, 420dpi, Android 14), `app-debug.apk` from current branch, on 2026-04-28. Both light and dark themes captured. Three trackers with 36 total records, one of which has been "Running" for ~152 days (`3657:13:36`) — useful for surfacing duration overflow.
+
+Each bottom-nav tab is treated as its own iteration of the app, since the project description in `CLAUDE.md` ("five-tab structure is for A/B testing different UX approaches with shared business logic") makes them parallel product variants. Findings are grouped per tab. Shared chrome (top bar, bottom nav, dialogs, sheets, theme switcher, status bar, FAB framing) is collected in §15.0.
+
+Screenshots are stored at `/tmp/deltatime-uxui-scan/light/` (filenames preserved verbatim below) and layout JSON dumps at `/tmp/deltatime-uxui-scan/layouts/`. Severity uses the same P0/P1/P2 scale as §1-14.
+
+This section *complements* §4 (presentation), §10 (perf), §11 (security/theme), §12 (a11y); it does not re-litigate. Where overlap exists, a back-reference is given.
+
+---
+
+### 15.0 Shared chrome (across all tabs)
+
+**C-1 [P0] Status bar icons unreadable in light theme.** `MainActivity.kt:38` calls `enableEdgeToEdge()` but no `SystemBarStyle` is configured for the light scheme, so the system status bar keeps light-on-light icons (clock, wifi, battery near-invisible against the pinkish-purple tonal background). Visible top of every light screenshot, e.g. `04-cards-light.png`, `04-dashboard-light.png`. Fix: pass `SystemBarStyle.auto(...)` to `enableEdgeToEdge` and read `darkTheme` to choose foregrounds — or use `WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme` after the theme resolves.
+
+**C-2 [P0] Duration formatting overflows silently for long sessions.** Running pill on Cards reads `Running 3657:13:36` (152 days, 9 hours); Gestural shows the same number even more prominently as the focal element of the running card. `formatDuration()` in `TrackerCard.kt:213-222` returns `H:MM:SS` with no day unit and no width clamp. The colon-separated hours can grow to 5+ digits and crowd surrounding labels. See `02-cards-populated-dark.png`, `02-gestural-populated-dark.png`. Fix: when total ≥ 24h, format as `Nd Hh` (e.g. `152d 9h`); otherwise keep `H:MM:SS`. Apply consistently to `GesturalScreen.kt`, `MinimalScreen.kt`, `TimelineScreen.kt`, and the running pill in `TrackerCard.kt`.
+
+**C-3 [P0] Color chips in Add Tracker dialog have no `contentDescription`.** Layout dump of `06-add-dialog.json` shows ten clickable `Surface` nodes with no `text` and no `content-desc`. TalkBack users cannot identify or pick a color. See `06-add-dialog-custom.png`, where the chips render as nameless squares. File: `CardsScreen.kt:406-428`. Confirms §12 finding code-side; this entry is the live evidence. Fix: `Modifier.semantics { contentDescription = colorName }` plus a visible color-name tooltip on long-press.
+
+**C-4 [P0] FAB occludes the last item of every list-based tab.** The shared FAB sits at ≈(964, 1948) on the 1080x2400 viewport — directly over content rows. Visible in `02-dashboard-populated-dark.png` (clips the second tracker card under "Trackers"), `02-timeline-populated-dark.png` (clips the right column of the bottom-most timeline rows), and `04-cards-light.png` (acceptable here only because list is short). Fix: add `contentPadding = PaddingValues(bottom = 88.dp)` to every `LazyColumn` rendering tracker/event content. `Scaffold` only inserts top/bottom-bar insets; FAB padding must be added explicitly.
+
+**C-5 [P1] Nested bottom sheets stack visually instead of replacing.** Long-press on a tracker card opens `TrackerManagementSheet`. Tapping "View history" inside that sheet opens `RecordHistorySheet` *on top of* the management sheet — `08-record-history-sheet.png` shows both visible at once with the management sheet dimmed but still occupying the upper half of the screen. Result is dual-sheet confusion. Fix: dismiss `TrackerManagementSheet` *before* opening `RecordHistorySheet`. Files: `CardsScreen.kt:432+` for the sheet host, `TrackerManagementSheet.kt` for the "View history" action.
+
+**C-6 [P1] Bottom nav selected-pill barely distinguishable in dark mode.** `02-cards-populated-dark.png` — selected "Cards" tab has only a faint surfaceVariant pill behind the icon. Without the label being bold, sighted users in dark mode have to look twice. Fix: increase `indicatorColor` opacity, or set `selectedIconColor` to primary instead of onSurface.
+
+**C-7 [P1] Minimal tab icon (`RadioButtonUnchecked`) reads as "no selection".** `MainActivity.kt:101`. The same empty circle is universally used for "unchecked option" in lists. Choose a more distinctive glyph (e.g. `Icons.Rounded.CenterFocusStrong`, `Icons.Rounded.Adjust`, or `Icons.Rounded.Brightness1`).
+
+**C-8 [P1] Top app bar wastes ≈270dp horizontal between title and theme button.** `MainActivity.kt:80-95`. Acceptable, but a subtitle showing "N running · M today" (or a small total-time chip) would put that real estate to work without disturbing the 5-tab navigation pattern.
+
+**C-9 [P1] Add Tracker dialog: emoji is a free-text field with no picker.** `06-add-dialog-custom.png` shows "Emoji (optional)" as a plain `TextField`. Users must know how to invoke the system emoji keyboard or paste from elsewhere. File: `CardsScreen.kt:290-404`. Fix: bundle a chip strip of common activity emojis (🏃 🚇 ☕ 💼 🍽 🛌 etc.), or open the system emoji picker via `EmojiPickerView` (androidx.emoji2).
+
+**C-10 [P1] Hardcoded color palette ignores Material You.** The same 10 Material 500 hex values are used regardless of system wallpaper. On the light scheme captured here (pink-tinted dynamic surface), the `#F44336` red and `#E91E63` pink swatches sit in the same hue family as the surface and visually flatten. Files: `CardsScreen.kt:305-314` and `GesturalScreen.kt:221-222` (already noted code-side in §11). Fix: derive palette from `MaterialTheme.colorScheme` tonal spots (primary/secondary/tertiary at tones 30/50/70/90), or expose a "default" tile that re-uses primary.
+
+**C-11 [P1] Snackbar host has no FAB anchor.** `MainActivity.kt:79`: `SnackbarHost` is a peer of the FAB inside `Scaffold` content but has no `Modifier.padding(bottom = fabHeight + 16.dp)`. When a snackbar appears (e.g. after "Created Wait"), it is overlapped by the FAB. Fix: anchor via `Scaffold(snackbarHost = { ... })` plus explicit bottom padding, or use `Snackbar` inside a `BottomAppBar.floatingActionButton` slot.
+
+**C-12 [P2] Theme dialog has redundant "Close" button.** `MainActivity.kt:200-204`. Material 3 immediate-apply selection dialogs typically dismiss on tap-to-select. The current dialog applies the theme on tap and *also* requires a Close tap. Removing `confirmButton` removes a tap; selection auto-dismisses by setting `showThemeDialog = false` already (`MainActivity.kt:154-157` does this). The extra "Close" exists only for the case where the user opens and decides not to change.
+
+**C-13 [P2] Theme dialog list rows have duplicate semantic targets.** Layout dump `03-theme-dialog.json` shows each `ListItem` row is `clickable` AND contains a separately `clickable` `RadioButton`. Screen reader will announce both. Fix: set `selectableGroup()` on the parent `Column` and `selectable(...)` on each row, with `RadioButton(onClick = null)` so the radio is presentational.
+
+---
+
+### 15.1 Cards tab — "card list with stats"
+
+The flagship variant. Each tracker is a Material card showing name, status pill, last delta, average, and record counts. A FAB expands into preset shortcuts (Custom, Wait, Run, Commute) plus an `X` close button.
+
+**CD-1 [P0] Tap on a card silently starts/stops the tracker — no visible affordance.** Verified by tapping the "Wait" card: status flipped from `Completed` to `Running 0:02` with no preview, no confirmation, no play/stop icon hint (`09-card-tap-action.png`). Compare with the Gestural tab, which makes this explicit ("Swipe right to start"). Cards tab gives no clue that the whole card is a tap target. New users will discover this by accident or not at all. File: `TrackerCard.kt:47-50` (`combinedClickable`). Fix: render an explicit play/stop `IconButton` at the right edge of the card (replacing the static status pill on hover/state), OR add a small "Tap to start" caption when state is Idle/Completed.
+
+**CD-2 [P0] "Last 0:01" / "Average 0:01" units ambiguous.** `02-cards-populated-dark.png` shows two trackers both displaying `0:01` and `0:01` — one means 1 second, one means 1 minute, indistinguishable. `formatDuration` in `TrackerCard.kt:213-222` outputs `M:SS` or `H:MM:SS` depending on magnitude with no unit suffix. Fix: append explicit suffix (`0:01s`, `0:01m`, `0:01h`) or use `Duration.toComponents` with words for sub-minute (`< 1 min` / `42s`).
+
+**CD-3 [P1] FAB-expanded preset menu has no visual hierarchy between "Custom..." and presets.** `05-fab-expanded.json` confirms four equal-weight items (Custom..., Wait, Run, Commute) plus a close icon. Custom is a different action class (opens a dialog) than the presets (one-tap-and-start). Fix: separate Custom with a divider or move it to the very bottom; or replace with two distinct FABs (small-FAB for Custom, large-FAB for presets).
+
+**CD-4 [P1] Status pill text contrast in light mode.** `04-cards-light.png` — "Running 0:02" pill is mid-blue text on pale-blue container. The `Completed` pink-on-pink also passes contrast but is borderline. Verify via Material 3 `containerColor` vs `onContainerColor` from theme. Fix: explicitly use `MaterialTheme.colorScheme.primaryContainer` / `onPrimaryContainer` rather than custom blue/pink.
+
+**CD-5 [P1] Card has six text fields packed in 3 rows — visual noise.** Name + status + last-label + last-value + avg-label + avg-value + records-caption. The `Last` and `Average` row labels are redundant when units are obvious. Fix: drop the label words; render `0:01s` and `↗ 0:01s` (with an "average" arrow icon) inline.
+
+**CD-6 [P2] ≈250dp vertical empty space between top app bar and first card.** `02-cards-populated-dark.png` shows the first card's top edge at ~y=500 of 2400. That gap is the unused area where a `Today summary` strip or running-tracker chip would belong. File: `CardsScreen.kt` top-level Column padding.
+
+**CD-7 [P2] FAB-expanded "X" close icon overlaps content.** Closing the FAB requires tapping the small `X` icon at the original FAB position. Acceptable, but `BackHandler` should also dismiss. Verify and add if missing.
+
+**CD-8 [P2] No multi-select for batch operations.** Long-press opens the per-tracker management sheet; no way to bulk-archive/delete. Out of scope for v1 but worth noting.
+
+---
+
+### 15.2 Timeline tab — "chronological event log"
+
+Vertical rail, day-grouped, one row per record with `start - end` and delta.
+
+**TL-1 [P0] Date headers absolute only — no relative dates.** `02-timeline-populated-dark.png` shows `Mar 28, 2026` and `Nov 27, 2025` as raw dates. Today is 2026-04-28 (per session context); "Mar 28, 2026" is *one month ago* but the heading gives no clue. For a recency-focused timing app this kills scan-ability. Fix: prepend `Today` / `Yesterday` / `N days ago` / `Last week` for the most recent ~30 days; show ISO date for older.
+
+**TL-2 [P0] Running event shows no live elapsed time.** The "Test" running record displays only `13:16` start time and a `Running` pill. Cards tab live-ticks the running tracker; Timeline does not. Inconsistent and silently hides the most actionable number. File: timeline event row composable in `TimelineScreen.kt`. Fix: collect the same `tickerFlow` used in `TrackerCard.kt:137-142` and append `· 1h 23m elapsed`.
+
+**TL-3 [P1] `19:20 - 19:20` redundant when same minute.** `02-timeline-populated-dark.png` shows `19:20  -  19:20  0:01` — the dash and end time add zero info; a 1-second event between identical minute starts/ends. Render as `19:20  ·  0:01s`. When `endTimestamp` is in a different minute or hour, show the range; otherwise collapse.
+
+**TL-4 [P1] No day-of-week in headers.** "Mar 28, 2026" reads slower than "Sat, Mar 28". Fix: format with `EEE, MMM d` or `EEEE` for last week.
+
+**TL-5 [P1] Timeline rows are dead ends — no tap actions.** Cannot view detail, add note, or jump to source tracker. Confirmed via layout `02-timeline.json`: rows have only `clickable` set on the row but no observed effect. Fix: row tap → open `TrackerManagementSheet` for that tracker scoped to that record, or open a small bottom sheet with edit/delete.
+
+**TL-6 [P2] Vertical rail too thin (~2dp), squares ~12dp.** Hard to perceive on smaller screens, especially in light mode where the rail is near-invisible. Bump to 3-4dp + add subtle drop shadow.
+
+**TL-7 [P2] No tracker filter / chip row.** With many records all trackers interleave. Add a horizontally-scrollable `FilterChip` row above the timeline.
+
+**TL-8 [P2] Timeline title section absent.** Unlike Cards (no title) and Dashboard (`Dashboard` H1), Timeline has no header. Add a subtle "Timeline" title or "All events · 36 records" caption.
+
+---
+
+### 15.3 Minimal tab — "zen single-tracker view"
+
+Centered stopwatch icon, tracker name, status pill, page indicator dots, up-chevron at bottom.
+
+**MN-1 [P0] No discoverable interaction surface.** `02-minimal-populated-dark.png` and `04-minimal-light.png` both show the same composition with no visible CTA. The intended interactions appear to be: swipe horizontally to switch tracker, swipe up (chevron) for something, long-press anywhere to open Add — but none are labeled. From `MinimalScreen.kt:142` the long-press triggers the add dialog with `bounded = false` ripple. Result: a first-time user sees a static decorative screen with no way to act. Fix: a tiny single line under the status pill: "Tap to start · Swipe → for next" (or a hint that auto-fades after first use).
+
+**MN-2 [P0] Tracker statistics absent — the "minimal" framing dropped the most important number.** No last delta, no average, no record count, no today count. The user opens Minimal expecting to see "the one number" cleanly; instead they see nothing. Fix: add a single tasteful stat below the status pill — e.g. `Last: 1s` or `Today: 4 · Avg: 1s`. Stay minimal but informative.
+
+**MN-3 [P1] Page indicator dots low contrast.** Three small dots (~8dp each) at bottom — selected dot blue, unselected near-invisible (especially in light mode, `04-minimal-light.png`). Fix: bump unselected dot to `surfaceVariant` and selected to `primary` with 1.6× scale.
+
+**MN-4 [P1] Up-chevron has no label.** Visible above the page-dots in both screenshots. Swipe up → records? Add tracker? Both? Add a one-word label ("Records ↑") or remove if undocumented.
+
+**MN-5 [P1] Massive vertical empty space — top half + bottom half.** The icon-name-pill cluster sits at the vertical center but takes only ~30% of viewport height. Either expand the focal element (e.g. a ringed timer gauge that fills 60% of the screen) or pull bottom controls (page dots + chevron) higher to balance.
+
+**MN-6 [P2] Stopwatch icon ignores tracker emoji.** A user who set emoji `🏃` for a "Running" tracker still sees a generic stopwatch. File: minimal screen icon composable. Fix: render `Text(emoji, fontSize = 96.sp)` instead, fall back to stopwatch only when emoji is null.
+
+**MN-7 [P2] No way to see *which* tracker out of many is the "first" one shown.** The page dots show position but no list affordance. Consider tracker-name pill row above dots, or breadcrumb "1 of 3 · Wait".
+
+---
+
+### 15.4 Dashboard tab — "stats overview"
+
+Big "Dashboard" H1, three stat cards (Today / All Time / Average), an "Activity" bar chart per tracker, a "Trackers" list.
+
+**DB-1 [P0] ActivityBarChart hides the count for the longest-running tracker.** `02-dashboard-populated-dark.png` shows `Wait: 2`, `test 2: 8`, but the `Test` bar (26 records, ~71% of total) reaches the right edge with no number visible — the count is rendered to the right of the bar and clipped when the bar fills the row. The most important data point is invisible. File: `DashboardScreen.kt:238`. Fix: render the count inside the bar (right-aligned, on top of the bar fill) when the bar is wide enough; otherwise outside.
+
+**DB-2 [P1] "Dashboard" H1 duplicates the bottom-nav label.** Big bold "Dashboard" title takes ~150dp at the top of `02-dashboard-populated-dark.png` — repeating context the user already has from the active tab. Either drop it, fold it into the top app bar (`TopAppBar(title = { Text("Dashboard") })` swapping based on current route), or replace with a contextual subtitle like "Last 7 days".
+
+**DB-3 [P1] Stat-card grid has irregular layout.** Top row: two cards (`Today`, `All Time`) side by side, each ~half-width. Second row: one `Average` card occupying half-width, with an empty second slot. File: `DashboardScreen.kt:183` (already flagged in §12 for its `width = 160.dp` fixed sizing). At 1080×420dpi the third card sits awkwardly orphaned. Fix: either 3-column row of equal cards (`Modifier.weight(1f)` in a `Row`) or 2x2 grid with a fourth metric (longest streak, today's running total).
+
+**DB-4 [P1] FAB occludes second `Trackers` card.** `02-dashboard-populated-dark.png` shows the second tracker card in the "Trackers" section partially clipped at the bottom of the visible area, with the FAB on top. Confirms C-4. File: `DashboardScreen.kt`.
+
+**DB-5 [P1] Activity chart bars ignore tracker color.** All bars render in a single hardcoded blue tone. Each tracker has a `colorHex` (visible in Cards). Use it. Fix: pass `tracker.colorHex` into the bar fill; fall back to primary when null.
+
+**DB-6 [P2] No time-range selector.** "All Time" only. For a user with weeks of data, a `7D / 30D / All` segmented control above the Activity chart would surface trends. Out of scope for v1, worth noting.
+
+**DB-7 [P2] "Trackers" section repeats Cards-tab list with less info.** Each row shows `Name`, `N total`, `Avg: 0:01`, but no last delta, no status, no color dot. Either remove the section (Cards tab already has it) or add value: longest delta, day-over-day change, etc.
+
+---
+
+### 15.5 Gestural tab — "swipe-driven control"
+
+Two grouped sections (`Running`, `Ready`). Each card shows name + record count + swipe hint. FAB shows a stop icon.
+
+**GS-1 [P0] FAB icon (stop square) action ambiguous.** `02-gestural-populated-dark.png` shows a circular FAB with a filled stop square. Without a label, the user doesn't know if it stops the running tracker, all running trackers, or does something else. Layout dump shows no `content-desc` on the FAB. File: `GesturalScreen.kt`. Fix: set `contentDescription = "Stop all trackers"` (matching the `stopAll()` ViewModel method, `TrackerViewModel.kt:143-150`), and hide the FAB when no tracker is running.
+
+**GS-2 [P0] Running card timer overflows.** `02-gestural-populated-dark.png` and `04-gestural-light.png` both show `3657:10:36` as the FOCAL element of the running card. The number occupies the right half of the card and grows toward the row edge. Critical here because Gestural makes the live timer the hero. Confirms C-2. Fix as in C-2.
+
+**GS-3 [P1] "Swipe left to stop" / "Swipe right to start" hints — keep and propagate.** This is the strongest a11y/discoverability pattern in the entire app. Cards tab should adopt the same explicit-affordance approach (see CD-1).
+
+**GS-4 [P1] Hint text low contrast in light mode.** `04-gestural-light.png` — "Swipe right to start" reads as pale gray on near-white. Bump to `onSurfaceVariant`.
+
+**GS-5 [P1] No verification of swipe gesture in instrumented test.** Swipe is the primary interaction; if a regression breaks it the rest of the variant collapses. Out-of-scope for §15 but a reminder for §8 (testing).
+
+**GS-6 [P2] Gestural vocabulary is start/stop only.** No swipe-to-archive, swipe-to-delete, swipe-to-add-note. Fixed-direction gestures in a "gestural" UI feel underused. Add long-swipe-left → archive with snackbar undo.
+
+**GS-7 [P2] Layout shifts when last running tracker stops.** When all trackers stop, the "Running" section heading + empty list disappears and `Ready` jumps up. Use `AnimatedVisibility` with a stable placeholder.
+
+---
+
+### 15.6 Cross-tab P0 summary
+
+Ranked top issues across the audit. Items already covered code-side in §1-14 are referenced inline; this is the runtime-evidence list.
+
+| # | Tab | Severity | Title |
+|---|------|----------|-------|
+| 1 | Cards | P0 | CD-1 Tap on card silently starts/stops with no visible affordance |
+| 2 | Cards | P0 | CD-2 `0:01` ambiguous — no unit suffix on Last/Average |
+| 3 | Shared | P0 | C-1 Status bar icons unreadable in light theme |
+| 4 | Shared | P0 | C-2 Duration overflows (`3657:13:36`) for long sessions |
+| 5 | Shared | P0 | C-3 Color chips have no `contentDescription` (a11y) |
+| 6 | Shared | P0 | C-4 FAB occludes last item of every list-based tab |
+| 7 | Timeline | P0 | TL-1 Date headers absolute only, no relative ("Today") |
+| 8 | Timeline | P0 | TL-2 Running event hides live elapsed time |
+| 9 | Minimal | P0 | MN-1 No discoverable interaction surface |
+| 10 | Minimal | P0 | MN-2 No tracker statistics shown — minimal too minimal |
+| 11 | Dashboard | P0 | DB-1 ActivityBarChart hides the count for the largest tracker |
+| 12 | Gestural | P0 | GS-1 Stop FAB action ambiguous, no `contentDescription` |
+| 13 | Gestural | P0 | GS-2 Running card timer overflows in focal position |
+
+### 15.7 Positives worth preserving
+
+- Gestural tab's explicit "Swipe right to start" / "Swipe left to stop" hints — the strongest discoverability pattern in the app. Adopt elsewhere.
+- TrackerManagementSheet (long-press card) action list is well-organized: Edit / View history / Add note / Archive / Delete (red). Clear hierarchy. `07-tracker-mgmt-sheet.png`.
+- FAB-expanded preset menu (Custom / Wait / Run / Commute) is a fast on-ramp for repeat users — once discoverability per CD-3 is fixed.
+- Pulse-blink on the running pill (Cards) and live-ticker keep the feedback loop tight.
+- Dark-mode color theming is on the whole pleasant; light-mode dynamic-color tonal background is a nice surprise. The status-bar-icon bug (C-1) is the only material light-mode regression.
+
