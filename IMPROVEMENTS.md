@@ -17,7 +17,7 @@ Spot-checked each "Outstanding" item below against the current source tree. Afte
 - **GS-5** instrumented swipe test — `app/src/androidTest/java/com/deltatime/` still contains only `ExampleInstrumentedTest.kt`. No Compose UI test rule, no swipe gesture coverage.
 - **F3 leftovers** — `parseColorHex` Robolectric coverage shipped (step 16); the only remaining piece is a custom `HiltTestRunner` for instrumented tests. No `HiltTestRunner` subclass exists yet; `testInstrumentationRunner` still `androidx.test.runner.AndroidJUnitRunner`.
 - **§16 UX item 13** (empty-state illustrations) and **#14** (NavigationRail / WindowSizeClass adaptive layout) — no code presence; no `currentWindowAdaptiveInfo` / `NavigationRail` / `WindowSizeClass` references in the project.
-- **§16 UX item 20** animated number counters — still missing; no `Animatable<Float>` driving a numeric `Text` value anywhere in the screens.
+- ~~**§16 UX item 20** animated number counters~~ — DONE (step 17). `ui/components/AnimatedCounter.kt` drives an `Animatable<Float>` + `animateTo(tween 450 ms)`; applied at Dashboard summary cards (Today / All Time), TrackerCard footer totals row, and ExpandableTrackerRow's "X total" + "Today N records".
 
 ### Resolved
 
@@ -200,18 +200,18 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 13. **D1** — DONE in commit `34d5f42`. Stats moved into SQL: new `TrackerStatsRow` projection, `TimestampRecordDao.getTrackerStatsSnapshot(todayStart, todayEnd)` (`LEFT JOIN trackers ON timestamp_records GROUP BY t.id` with COUNT/AVG/correlated-subquery/SUM-CASE), and `observeRecordCount()` change-trigger Flow. `TrackerRepository.getAllTrackers()` no longer materialises every record on each emission. `mapTrackers` rewritten against `TrackerStatsRow`; old record-based mapper tests replaced with 13 new mapper tests + 2 `todayBoundsMs` tests (UTC + NY DST). **54 unit tests total** green. Smoke-tested debug APK on emulator — Cards renders 4 trackers with correct totals/today counts.
 14. **C-8 + C-9** — DONE in commit `b2df5bf`. C-8: `MainActivity` derives `runningCount` (count of `TrackerState.Running`) and `todayCount` (sum of `tracker.todayRecords`) from the existing `viewModel.trackers` StateFlow and renders them as a labelMedium subtitle in the `TopAppBar` title `Column`. C-9: extracted a horizontally-scrollable `EmojiChipStrip` of 12 `FilterChip` glyphs (🏃/🚶/🚗/☕/💧/🍽/💊/📚/💼/🛏/🚿/🧘) above the existing emoji TextField (relabelled "Custom emoji"); chip tap toggles `emoji`, custom input still possible for power users. Smoke-tested on emulator — both surfaces render correctly. 54 unit tests still green.
 15. **TL-7 + DB-6 + GS-6** — DONE in commit `1320fdd`. TL-7: `LazyRow` of `FilterChip`s above the timeline, multi-select state lifted into `TimelineScreen`, client-side filter over `timelineEvents`, caption updates to `Timeline · N of M filtered`. DB-6: `SingleChoiceSegmentedButtonRow` with `7D/30D/All` between the summary cards and the Activity chart, per-tracker counts re-derived from `timelineEvents` for the selected window, "No activity in this range" empty state. GS-6: idle rows now route `EndToStart` swipe to `archiveTracker` (orange background + `Icons.Rounded.Archive`); running rows still go `Stop`. Hint text updated to `Swipe right to start · left to archive`. Smoke-tested all three on Pixel_8_API_34 emulator.
-16. **F3 (parseColorHex coverage)** — DONE in commit `55a6683`. Robolectric 4.16 added as `testImplementation` (`libs.versions.toml`); `testOptions { unitTests.isIncludeAndroidResources = true }` enabled in `app/build.gradle.kts`. New `ParseColorHexTest` (6 cases) drives the util via `@RunWith(RobolectricTestRunner::class) @Config(sdk = [34])`: null, blank, malformed (`#ZZZZZZ`, `not a color`, 3-digit `#FFF`), valid 6-digit, valid 8-digit (alpha preserved), and lowercase hex. The blank-string case caught a real bug — `Color.parseColor("")` throws `StringIndexOutOfBoundsException`, which the existing `catch (IllegalArgumentException)` missed. Hardened `parseColorHex` to short-circuit on `isNullOrBlank()` and to also catch `IndexOutOfBoundsException` so all callers get a clean `null` fallback. **60 unit tests total** green. TL-7: `LazyRow` of `FilterChip`s above the timeline, multi-select state lifted into `TimelineScreen`, client-side filter over `timelineEvents`, caption updates to `Timeline · N of M filtered`. DB-6: `SingleChoiceSegmentedButtonRow` with `7D/30D/All` between the summary cards and the Activity chart, per-tracker counts re-derived from `timelineEvents` for the selected window, "No activity in this range" empty state. GS-6: idle rows now route `EndToStart` swipe to `archiveTracker` (orange background + `Icons.Rounded.Archive`) instead of being inert; running rows still go `Stop`. Hint text updated to `Swipe right to start · left to archive`. Build + 54 unit tests pass; smoke-tested all three surfaces on Pixel_8_API_34 emulator (Timeline filtered 6→3 records, Dashboard 7D selected, Gestural archive snackbar fired).
+16. **F3 (parseColorHex coverage)** — DONE in commit `55a6683`. Robolectric 4.16 added as `testImplementation` (`libs.versions.toml`); `testOptions { unitTests.isIncludeAndroidResources = true }` enabled in `app/build.gradle.kts`. New `ParseColorHexTest` (6 cases) drives the util via `@RunWith(RobolectricTestRunner::class) @Config(sdk = [34])`: null, blank, malformed (`#ZZZZZZ`, `not a color`, 3-digit `#FFF`), valid 6-digit, valid 8-digit (alpha preserved), and lowercase hex. The blank-string case caught a real bug — `Color.parseColor("")` throws `StringIndexOutOfBoundsException`, which the existing `catch (IllegalArgumentException)` missed. Hardened `parseColorHex` to short-circuit on `isNullOrBlank()` and to also catch `IndexOutOfBoundsException` so all callers get a clean `null` fallback. **60 unit tests total** green.
+17. **§16 UX#20 animated counters** — DONE in commit `<pending>`. New `ui/components/AnimatedCounter.kt` wraps an `Animatable<Float>` driven by `LaunchedEffect(value) { animateTo(tween(450)) }`; renders the rounded int as `Text` with caller-provided style/color/maxLines/overflow. Applied at three surfaces: (a) `DashboardScreen.SummaryCard` rewritten to take a `value: @Composable () -> Unit` slot instead of `value: String` so Today and All-Time pass `AnimatedCounter`, while Average keeps a plain `Text(formatDuration(...))`; (b) `TrackerCard` footer "N total · M today" row swapped from a single `Text` to a `Row` of `AnimatedCounter` + label fragments; (c) `ExpandableTrackerRow` collapsed-row "X total" and expanded "Today N records" rows likewise switch to inline `AnimatedCounter`. Smoke-tested on Pixel_8_API_34: starting and stopping the Wait tracker bumps Cards subtitle "0 running · 2 today" → "0 running · 3 today" and the Wait card footer "1 total · 0 today" → "2 total · 1 today" with the digits tweening rather than hard-cutting. Build + 60 unit tests still green.
 
-E3/E4/E7, F (custom HiltTestRunner), remaining H items (C-10 / CD-6 / CD-8 / MN-5 / GS-5) and §16 UX leftovers (#13 / #14 / #20) queued. Recommend `/clear` before tackling.
+E3/E4/E7, F (custom HiltTestRunner), remaining H items (C-10 / CD-6 / CD-8 / MN-5 / GS-5) and §16 UX leftovers (#13 / #14) queued. Recommend `/clear` before tackling.
 
 ### Next session — pick up here
 
 Suggested order for the next iteration after `/clear`:
 
-1. **§16 UX#20 animated number counters** — extract `AnimatedCounter(value: Int)` (`androidx.compose.animation.core.Animatable<Float>` + `animateTo`); apply at `DashboardScreen.SummaryCard.value`, `TrackerCard` totals row, `ExpandableTrackerRow` "X total". Pure UI polish; no data-layer change. Verify via emulator.
-2. **C-10 dynamic tracker palette** — design call. Either (a) add a "default/primary" sentinel chip that resolves to `MaterialTheme.colorScheme.primary` at render time and stores `null` colorHex (low-risk), or (b) supplement the hardcoded 10 with primary/secondary/tertiary tonal seeds from `MaterialTheme.colorScheme` when on Android 12+. Avoid storing token strings in the DB until the abstraction is decided.
-3. **GS-5 instrumented swipe test** — needs `HiltTestRunner` (the F leftover) + a Compose UI test for `SwipeableTrackerRow`. Pulls in the still-pending F3 task.
-4. **Defer**: CD-6 / CD-8 / MN-5 / §16 #13 / §16 #14 — design or larger rewrites; collect spec before coding.
+1. **C-10 dynamic tracker palette** — design call. Either (a) add a "default/primary" sentinel chip that resolves to `MaterialTheme.colorScheme.primary` at render time and stores `null` colorHex (low-risk), or (b) supplement the hardcoded 10 with primary/secondary/tertiary tonal seeds from `MaterialTheme.colorScheme` when on Android 12+. Avoid storing token strings in the DB until the abstraction is decided.
+2. **GS-5 instrumented swipe test** — needs `HiltTestRunner` (the F leftover) + a Compose UI test for `SwipeableTrackerRow`. Pulls in the still-pending F3 task.
+3. **Defer**: CD-6 / CD-8 / MN-5 / §16 #13 / §16 #14 — design or larger rewrites; collect spec before coding.
 
 ---
 
@@ -875,14 +875,14 @@ This section preserves the earlier UX recommendations document. Most items have 
 - Destructive dialog confirm buttons consistently use error color (Delete, Stop All)
 - **Affected Files**: `GesturalScreen.kt`
 
-#### 20. Animation Opportunities [PARTIAL]
+#### 20. Animation Opportunities [DONE]
 - AnimatedContent for state badge transitions in TrackerCard - DONE
 - FAB rotation, pulse alpha, scrim fade in CardsScreen - DONE
 - Color animations, emoji pulse in MinimalScreen - DONE
 - Bar chart animations, animateContentSize in DashboardScreen - DONE
 - Border color lerp, infinite transition in GesturalScreen - DONE
 - Running badge pulse in TimelineScreen - DONE
-- Animated number counters - NOT DONE
+- Animated number counters - DONE (`ui/components/AnimatedCounter.kt`; applied at `DashboardScreen.SummaryCard` Today/All-Time slots, `TrackerCard` footer totals row, `ExpandableTrackerRow` "X total" + Today rows)
 - **Affected Files**: `TrackerCard.kt:25`, all screens
 
 ### Implementation Priority
@@ -891,12 +891,11 @@ This section preserves the earlier UX recommendations document. Most items have 
 2. **Phase 2** (High): Issues 4-7 - DONE
 3. **Phase 3** (Polish): Issues 8-12 - DONE
 4. **Phase 4** (Enhancement): Issues 13-17 - MOSTLY DONE (13-14 not done)
-5. **Ongoing** (Quick Wins): Issues 18-20 - MOSTLY DONE (20 partial)
+5. **Ongoing** (Quick Wins): Issues 18-20 - DONE
 
-### Status Summary (assessed 2026-03-29)
+### Status Summary (assessed 2026-04-29)
 
-- **Done (17):** 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19
-- **Partial (1):** 20
+- **Done (18):** 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20
 - **Not done (2):** 13, 14
 
 ### Notes

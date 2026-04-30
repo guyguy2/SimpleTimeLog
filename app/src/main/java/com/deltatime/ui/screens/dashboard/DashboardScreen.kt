@@ -37,6 +37,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
+import com.deltatime.ui.components.AnimatedCounter
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
 import com.deltatime.ui.util.parseColorHex
@@ -109,25 +110,43 @@ fun DashboardScreen(
                 ) {
                     SummaryCard(
                         title = "Today",
-                        value = todayRecords.toString(),
                         subtitle = "records",
                         icon = Icons.Rounded.CalendarToday,
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        AnimatedCounter(
+                            value = todayRecords,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
                     SummaryCard(
                         title = "All Time",
-                        value = totalRecords.toString(),
                         subtitle = "total",
                         icon = Icons.Rounded.AllInclusive,
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        AnimatedCounter(
+                            value = totalRecords,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
                     SummaryCard(
                         title = "Average",
-                        value = overallAverage?.let { formatDuration(it) } ?: "-",
                         subtitle = "across trackers",
                         icon = Icons.Rounded.TrendingUp,
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        Text(
+                            text = overallAverage?.let { formatDuration(it) } ?: "-",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
@@ -224,10 +243,10 @@ fun DashboardScreen(
 @Composable
 fun SummaryCard(
     title: String,
-    value: String,
     subtitle: String,
     icon: ImageVector,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    value: @Composable () -> Unit,
 ) {
     ElevatedCard(
         modifier = modifier
@@ -252,12 +271,7 @@ fun SummaryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
+            value()
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -490,11 +504,18 @@ fun ExpandableTrackerRow(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.padding(top = 4.dp)
                     ) {
-                        Text(
-                            text = "${tracker.totalRecords} total",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedCounter(
+                                value = tracker.totalRecords,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = " total",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (tracker.lastDelta != null) {
                             Text(
                                 text = "Last: ${formatDuration(tracker.lastDelta)}",
@@ -571,10 +592,16 @@ fun ExpandableTrackerRow(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = "${tracker.todayRecords} records",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedCounter(
+                                value = tracker.todayRecords,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = " records",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
 
                     // Performance comparison
