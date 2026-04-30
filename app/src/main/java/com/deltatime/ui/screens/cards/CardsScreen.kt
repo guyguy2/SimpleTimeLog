@@ -298,7 +298,12 @@ private fun FabMenuItem(
     }
 }
 
-private val TRACKER_COLOR_OPTIONS: List<Pair<String, String>> = listOf(
+// Index 0 is the "Default" sentinel — colorHex is null in the DB and
+// the chip renders MaterialTheme.colorScheme.primary at draw time, so
+// the swatch follows the active theme (light/dark + Material You dynamic
+// scheme on Android 12+).
+private val TRACKER_COLOR_OPTIONS: List<Pair<String?, String>> = listOf(
+    null to "Default",
     "#F44336" to "Red",
     "#E91E63" to "Pink",
     "#9C27B0" to "Purple",
@@ -346,8 +351,10 @@ private fun TrackerFormDialog(
     var selectedColorIndex by remember {
         mutableIntStateOf(
             initialColorHex?.let { hex ->
-                TRACKER_COLOR_OPTIONS.indexOfFirst { it.first.equals(hex, ignoreCase = true) }
-            } ?: -1
+                TRACKER_COLOR_OPTIONS.indexOfFirst { (chipHex, _) ->
+                    chipHex != null && chipHex.equals(hex, ignoreCase = true)
+                }.takeIf { it >= 0 } ?: 0
+            } ?: 0
         )
     }
     val nameFocusRequester = remember { FocusRequester() }
@@ -362,6 +369,8 @@ private fun TrackerFormDialog(
         val colorHex = TRACKER_COLOR_OPTIONS.getOrNull(selectedColorIndex)?.first
         onConfirm(name, emoji.ifBlank { null }, colorHex)
     }
+    // selectedColorIndex == 0 → "Default" sentinel → colorHex is null,
+    // so the tracker renders MaterialTheme.colorScheme.primary downstream.
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -408,9 +417,7 @@ private fun TrackerFormDialog(
 
                 ColorChipGrid(
                     selectedIndex = selectedColorIndex,
-                    onSelect = { index ->
-                        selectedColorIndex = if (selectedColorIndex == index) -1 else index
-                    }
+                    onSelect = { index -> selectedColorIndex = index }
                 )
             }
         },
@@ -457,8 +464,9 @@ private fun ColorChipGrid(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
+    // 11 chips total (Default + 10 named hues) → render as 6 + 5.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0 to 5, 5 to 10).forEach { (start, end) ->
+        listOf(0 to 6, 6 to 11).forEach { (start, end) ->
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -479,7 +487,7 @@ private fun ColorChipGrid(
 
 @Composable
 fun ColorChip(
-    colorHex: String,
+    colorHex: String?,
     colorName: String,
     isSelected: Boolean,
     onClick: () -> Unit
