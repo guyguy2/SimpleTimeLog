@@ -6,11 +6,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
@@ -61,6 +67,12 @@ fun DeltaTimeApp() {
     val scope = rememberCoroutineScope()
 
     val viewModel: TrackerViewModel = hiltViewModel()
+
+    // Adaptive layout: bottom NavigationBar on phones, side NavigationRail on
+    // wider canvases (foldables unfolded, tablets, large displays). The 600dp
+    // breakpoint is the WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.
+    val useRail = currentWindowAdaptiveInfo().windowSizeClass
+        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
     // Theme preference
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
@@ -143,65 +155,84 @@ fun DeltaTimeApp() {
             )
         },
         bottomBar = {
-            val tabs = listOf(
-                Triple("cards", Icons.Rounded.ViewAgenda, "Cards"),
-                Triple("timeline", Icons.Rounded.Timeline, "Timeline"),
-                Triple("minimal", Icons.Rounded.Adjust, "Minimal"),
-                Triple("dashboard", Icons.Rounded.BarChart, "Dashboard"),
-                Triple("gestural", Icons.Rounded.TouchApp, "Gestural"),
-            )
-            NavigationBar {
-                tabs.forEach { (route, icon, label) ->
-                    NavigationBarItem(
-                        selected = currentDestination == route,
-                        onClick = {
-                            navController.navigate(route) {
-                                popUpTo("cards") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(icon, contentDescription = "$label tab") },
-                        label = { Text(label) },
-                        // Stronger selected state — default surfaceVariant pill is hard
-                        // to perceive in dark mode. Use secondaryContainer for the pill
-                        // and primary for the icon so the active tab is unmistakable.
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            if (!useRail) {
+                NavigationBar {
+                    NAV_TABS.forEach { (route, icon, label) ->
+                        NavigationBarItem(
+                            selected = currentDestination == route,
+                            onClick = { navigateTab(navController, route) },
+                            icon = { Icon(icon, contentDescription = "$label tab") },
+                            label = { Text(label) },
+                            // Stronger selected state — default surfaceVariant pill is hard
+                            // to perceive in dark mode. Use secondaryContainer for the pill
+                            // and primary for the icon so the active tab is unmistakable.
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = "cards",
-            modifier = Modifier.padding(padding)
-        ) {
-            composable("cards") {
-                CardsScreen(
-                    viewModel = viewModel,
-                    onNavigateToDetail = { trackerId ->
-                        // Future: navigate to detail screen
+        Row(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (useRail) {
+                NavigationRail {
+                    // Five rail items overflow ~411 dp landscape height on a
+                    // phone. Wrap in a vertical scroll so Gestural stays
+                    // reachable; on tablets/foldables the scroll is a no-op.
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        NAV_TABS.forEach { (route, icon, label) ->
+                            NavigationRailItem(
+                                selected = currentDestination == route,
+                                onClick = { navigateTab(navController, route) },
+                                icon = { Icon(icon, contentDescription = "$label tab") },
+                                label = { Text(label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
                     }
-                )
+                }
             }
-            composable("timeline") {
-                TimelineScreen(viewModel = viewModel)
-            }
-            composable("minimal") {
-                MinimalScreen(viewModel = viewModel)
-            }
-            composable("dashboard") {
-                DashboardScreen(viewModel = viewModel)
-            }
-            composable("gestural") {
-                GesturalScreen(viewModel = viewModel)
+
+            NavHost(
+                navController = navController,
+                startDestination = "cards",
+                modifier = Modifier.fillMaxSize()
+            ) {
+                composable("cards") {
+                    CardsScreen(
+                        viewModel = viewModel,
+                        onNavigateToDetail = { trackerId ->
+                            // Future: navigate to detail screen
+                        }
+                    )
+                }
+                composable("timeline") {
+                    TimelineScreen(viewModel = viewModel)
+                }
+                composable("minimal") {
+                    MinimalScreen(viewModel = viewModel)
+                }
+                composable("dashboard") {
+                    DashboardScreen(viewModel = viewModel)
+                }
+                composable("gestural") {
+                    GesturalScreen(viewModel = viewModel)
+                }
             }
         }
     }
@@ -217,6 +248,25 @@ fun DeltaTimeApp() {
         )
     }
     } // DeltaTimeTheme
+}
+
+private val NAV_TABS = listOf(
+    Triple("cards", Icons.Rounded.ViewAgenda, "Cards"),
+    Triple("timeline", Icons.Rounded.Timeline, "Timeline"),
+    Triple("minimal", Icons.Rounded.Adjust, "Minimal"),
+    Triple("dashboard", Icons.Rounded.BarChart, "Dashboard"),
+    Triple("gestural", Icons.Rounded.TouchApp, "Gestural"),
+)
+
+private fun navigateTab(
+    navController: androidx.navigation.NavHostController,
+    route: String,
+) {
+    navController.navigate(route) {
+        popUpTo("cards") { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
 }
 
 @Composable
