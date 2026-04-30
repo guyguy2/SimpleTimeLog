@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -64,6 +65,8 @@ fun CardsScreen(
     onNavigateToDetail: (Long) -> Unit = {}
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
+    val selectionMode = selectedIds.isNotEmpty()
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedTrackerId by remember { mutableStateOf<Long?>(null) }
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
@@ -126,20 +129,43 @@ fun CardsScreen(
                     items(trackers, key = { it.id }) { tracker ->
                         val isRunning = tracker.state is TrackerState.Running
                         val itemAlpha = if (isRunning) pulseAlpha else 1f
+                        val isSelected = tracker.id in selectedIds
+
+                        // CD-8: long-press always enters/extends multi-select.
+                        // While in selection mode, plain tap toggles selection
+                        // instead of toggling the tracker.
+                        // ElevatedCard paints an opaque container, so a
+                        // background-color modifier wouldn't show — use a
+                        // 2 dp primary border to mark selected rows.
+                        val cardModifier = Modifier
+                            .animateItem()
+                            .graphicsLayer { alpha = itemAlpha }
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(
+                                        width = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = MaterialTheme.shapes.medium
+                                    )
+                                } else Modifier
+                            )
 
                         TrackerCard(
                             tracker = tracker,
                             onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.toggleTracker(tracker.id)
+                                if (selectionMode) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleSelection(tracker.id)
+                                } else {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.toggleTracker(tracker.id)
+                                }
                             },
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedTrackerId = tracker.id
+                                viewModel.toggleSelection(tracker.id)
                             },
-                            modifier = Modifier
-                                .animateItem()
-                                .graphicsLayer { alpha = itemAlpha }
+                            modifier = cardModifier
                         )
                     }
                 }

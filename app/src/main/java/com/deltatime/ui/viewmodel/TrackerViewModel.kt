@@ -13,8 +13,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -146,6 +148,42 @@ class TrackerViewModel @Inject constructor(
     fun stopAll() = safeLaunch("Failed to stop trackers") {
         val stopped = repository.stopAllRunning()
         _userMessage.send("Stopped $stopped tracker(s)")
+    }
+
+    // CD-8: multi-select state for batch archive/delete on the Cards tab.
+    // The set is the source of truth; non-empty means selection mode is active
+    // and the contextual TopAppBar should render in MainActivity.
+    private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
+
+    fun toggleSelection(trackerId: Long) {
+        _selectedIds.value = _selectedIds.value.toMutableSet().also { current ->
+            if (!current.add(trackerId)) current.remove(trackerId)
+        }
+    }
+
+    fun clearSelection() {
+        _selectedIds.value = emptySet()
+    }
+
+    fun archiveSelected() {
+        val ids = _selectedIds.value.toList()
+        if (ids.isEmpty()) return
+        safeLaunch("Failed to archive selection") {
+            val archived = repository.archiveTrackers(ids)
+            _userMessage.send("Archived $archived tracker(s)")
+        }
+        _selectedIds.value = emptySet()
+    }
+
+    fun deleteSelected() {
+        val ids = _selectedIds.value.toList()
+        if (ids.isEmpty()) return
+        safeLaunch("Failed to delete selection") {
+            val deleted = repository.deleteTrackers(ids)
+            _userMessage.send("Deleted $deleted tracker(s)")
+        }
+        _selectedIds.value = emptySet()
     }
 
     private companion object {

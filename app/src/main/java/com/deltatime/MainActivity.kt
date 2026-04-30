@@ -3,6 +3,7 @@ package com.deltatime
 import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -82,12 +83,22 @@ fun DeltaTimeApp() {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
 
     // App-bar subtitle: "N running · M today" derived from the shared trackers StateFlow.
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     val runningCount = trackers.count { it.state is com.deltatime.domain.model.TrackerState.Running }
     val todayCount = trackers.sumOf { it.todayRecords }
     val appBarSubtitle = "$runningCount running · $todayCount today"
+
+    // CD-8: contextual TopAppBar swap when multi-select is active on Cards.
+    val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
+    val selectionMode = selectedIds.isNotEmpty()
+
+    // Hardware/gesture back exits selection mode before popping nav.
+    BackHandler(enabled = selectionMode) {
+        viewModel.clearSelection()
+    }
 
     // Sync system bar icon foregrounds with the resolved theme.
     // enableEdgeToEdge() in onCreate() picks defaults that don't react to in-app theme changes.
@@ -129,30 +140,67 @@ fun DeltaTimeApp() {
             }
         },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("DeltaTime")
-                        Text(
-                            text = appBarSubtitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (selectionMode) {
+                // Contextual app bar — close clears selection, archive/delete
+                // operate on the selected set, then auto-clear.
+                TopAppBar(
+                    title = {
+                        Text("${selectedIds.size} selected")
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { viewModel.clearSelection() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Exit selection"
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.archiveSelected() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Archive,
+                                contentDescription = "Archive selected"
+                            )
+                        }
+                        IconButton(onClick = { showDeleteConfirmation = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Delete selected",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("DeltaTime")
+                            Text(
+                                text = appBarSubtitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showThemeDialog = true }) {
+                            Icon(
+                                imageVector = when (themeMode) {
+                                    ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                    ThemeMode.DARK -> Icons.Rounded.DarkMode
+                                    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                },
+                                contentDescription = "Theme"
+                            )
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showThemeDialog = true }) {
-                        Icon(
-                            imageVector = when (themeMode) {
-                                ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                                ThemeMode.DARK -> Icons.Rounded.DarkMode
-                                ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                            },
-                            contentDescription = "Theme"
-                        )
-                    }
-                }
-            )
+                )
+            }
         },
         bottomBar = {
             if (!useRail) {
@@ -245,6 +293,31 @@ fun DeltaTimeApp() {
                 showThemeDialog = false
             },
             onDismiss = { showThemeDialog = false }
+        )
+    }
+
+    if (showDeleteConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmation = false },
+            title = { Text("Delete ${selectedIds.size} tracker(s)?") },
+            text = {
+                Text("This will permanently delete the selected tracker(s) and all their records. This action cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteSelected()
+                        showDeleteConfirmation = false
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmation = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
     } // DeltaTimeTheme

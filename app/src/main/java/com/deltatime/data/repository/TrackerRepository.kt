@@ -52,6 +52,16 @@ class TrackerRepository @Inject constructor(
         trackerDao.archiveTracker(id)
     }
 
+    suspend fun archiveTrackers(ids: List<Long>): Int {
+        if (ids.isEmpty()) return 0
+        return trackerDao.archiveTrackers(ids)
+    }
+
+    suspend fun deleteTrackers(ids: List<Long>): Int {
+        if (ids.isEmpty()) return 0
+        return trackerDao.deleteTrackers(ids)
+    }
+
     suspend fun updateLastRecordNote(trackerId: Long, note: String?) {
         val records = timestampRecordDao.getCompletedRecords(trackerId, limit = 1)
         val lastRecord = records.firstOrNull() ?: return
