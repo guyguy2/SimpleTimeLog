@@ -111,10 +111,18 @@ fun CardsScreen(
                     label = "cards_pulse_alpha"
                 )
 
+                val runningCount = trackers.count { it.state is TrackerState.Running }
+
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item(key = "__cards_header__") {
+                        CardsHeader(
+                            trackerCount = trackers.size,
+                            runningCount = runningCount
+                        )
+                    }
                     items(trackers, key = { it.id }) { tracker ->
                         val isRunning = tracker.state is TrackerState.Running
                         val itemAlpha = if (isRunning) pulseAlpha else 1f
@@ -193,6 +201,20 @@ fun CardsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun CardsHeader(trackerCount: Int, runningCount: Int) {
+    val trackerLabel = if (trackerCount == 1) "tracker" else "trackers"
+    val caption = "$trackerCount $trackerLabel · $runningCount running"
+    Text(
+        text = caption,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp)
+    )
 }
 
 @Composable

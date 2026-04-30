@@ -214,6 +214,43 @@ fun MinimalScreen(
                                             .copy(alpha = 0.7f)
                                     )
                                 }
+
+                                // MN-5: pill + dots flow inline with the centered stack
+                                // instead of pinning to the bottom edge, so the whole
+                                // composition reads as one balanced block.
+                                if (trackers.size > 1) {
+                                    Spacer(modifier = Modifier.height(20.dp))
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Text(
+                                            text = "${page + 1} of ${trackers.size}  ·  ${tracker.name}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        repeat(trackers.size) { index ->
+                                            val isSelected = page == index
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(if (isSelected) 12.dp else 8.dp)
+                                                    .background(
+                                                        color = if (isSelected)
+                                                            MaterialTheme.colorScheme.primary
+                                                        else
+                                                            MaterialTheme.colorScheme.outline,
+                                                        shape = MaterialTheme.shapes.small
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             // Chevron indicator at bottom center
@@ -221,7 +258,7 @@ fun MinimalScreen(
                                 onClick = { showHistory = !showHistory },
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = if (trackers.size > 1) 56.dp else 16.dp)
+                                    .padding(bottom = 16.dp)
                             ) {
                                 Icon(
                                     imageVector = if (showHistory)
@@ -246,11 +283,7 @@ fun MinimalScreen(
                                 ),
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(
-                                        start = 24.dp,
-                                        end = 24.dp,
-                                        bottom = if (trackers.size > 1) 56.dp else 16.dp
-                                    )
+                                    .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
                             ) {
                                 Card(
                                     onClick = { showHistory = false },
@@ -316,56 +349,6 @@ fun MinimalScreen(
                         }
                     }
 
-                    // Tracker name pill + page dots row.
-                    if (trackers.size > 1) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 24.dp)
-                        ) {
-                            // "{position} of {total} · {name}" pill so the user knows
-                            // which tracker is in focus when several exist.
-                            val current = trackers.getOrNull(pagerState.currentPage)
-                            if (current != null) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = MaterialTheme.shapes.small
-                                ) {
-                                    Text(
-                                        text = "${pagerState.currentPage + 1} of ${trackers.size}  ·  ${current.name}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                repeat(trackers.size) { index ->
-                                    val isSelected = pagerState.currentPage == index
-                                    // Bump contrast: selected uses primary at 1.6x size,
-                                    // unselected uses surfaceVariant — the pre-fix
-                                    // onSurface.copy(alpha = 0.3f) was near-invisible
-                                    // in light mode.
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (isSelected) 12.dp else 8.dp)
-                                            .background(
-                                                color = if (isSelected)
-                                                    MaterialTheme.colorScheme.primary
-                                                else
-                                                    MaterialTheme.colorScheme.outline,
-                                                shape = MaterialTheme.shapes.small
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

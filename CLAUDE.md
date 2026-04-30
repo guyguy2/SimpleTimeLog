@@ -61,7 +61,7 @@ Key patterns:
 - **ViewModel**: Single shared `TrackerViewModel` used across all tabs
 - **Screens**: Five tab variations (Cards, Timeline, Minimal, Dashboard, Gestural) plus `RecordHistorySheet` (bottom sheet for viewing/deleting records)
 - **Components**: Reusable composables like `TrackerCard`, `formatDuration()`
-- **Navigation**: String-based routes with Navigation Compose. A typed `Screen` sealed class exists in `navigation/Screen.kt` but is not wired into the actual NavHost - routes are plain strings in `MainActivity`
+- **Navigation**: String-based routes with Navigation Compose; routes are plain strings in `MainActivity`
 
 ### Dependency Injection (`di/`)
 - Uses Hilt for DI
@@ -80,7 +80,6 @@ Key patterns:
 - Hilt 2.59.2
 - Coroutines + Flow for async/reactive programming
 - DataStore 1.2.1 for preferences
-- Kotlin Serialization 1.10.0 (added for typed nav routes, not yet fully wired)
 
 ## Key Implementation Details
 
@@ -151,10 +150,8 @@ val trackers by viewModel.trackers.collectAsStateWithLifecycle()
 
 ## Important Notes
 
-- The plan.md file describes an aspirational architecture using Navigation3 and Material 3 Expressive components. The actual implementation currently uses standard Navigation Compose with string routes and Material 3 (not Expressive APIs).
 - Room uses KSP (not KAPT) for code generation.
 - All timestamps use epoch milliseconds internally, converted to `Instant` in domain layer.
 - Color parsing from hex strings is defensive (returns null on parse failure).
 - The five-tab structure is for A/B testing different UX approaches with shared business logic.
-- Test directories still use old scaffold package `com.happypuppy.span` rather than `com.deltatime`.
 - Never downgrade versions of libs in gradle files

@@ -174,10 +174,10 @@ Shared `formatStartTime(Instant)` util added at `ui/util/TimeFormat.kt` (uses `H
 | C-8 | Top app bar subtitle ("N running · M today") | DONE — `MainActivity` derives `runningCount` and `todayCount` from `viewModel.trackers` and renders the subtitle in a 2-line `Column` inside `TopAppBar` title (labelMedium / onSurfaceVariant). |
 | C-9 | Emoji picker chip strip in Add/Edit dialog | DONE — new `EmojiChipStrip` (horizontally scrollable `Row` of 12 `FilterChip` glyphs) above the existing TextField (relabelled "Custom emoji"). Tapping a chip sets/clears `emoji`; the TextField remains for custom input. |
 | C-10 | Material You dynamic palette (also subsumes §11 hardcoded hex) | DONE — `TRACKER_COLOR_OPTIONS` now leads with a `null to "Default"` sentinel chip that renders `MaterialTheme.colorScheme.primary` at draw time (light/dark + Material You dynamic scheme on Android 12+). 10 named hues preserved. Grid relays as 6+5. `selectedColorIndex` defaults to 0 (Default) instead of -1, and unselect is removed since Default already represents "no custom pick". `ColorChip.colorHex` is now nullable to accept the sentinel. |
-| CD-6 | ~250dp empty space above first Cards card (design call) | Outstanding |
+| CD-6 | ~250dp empty space above first Cards card (design call) | DONE — added `CardsHeader(trackerCount, runningCount)` `item` above the `items(trackers)` block in `CardsScreen.LazyColumn`, rendering `N tracker(s) · M running` as a `labelLarge` / `onSurfaceVariant` caption. Pluralizes "tracker"/"trackers". Smoke-tested on Pixel_8_API_34: emulator showed `1 tracker · 1 running` at 1 tracker, then `2 trackers · 2 running` after a second create. |
 | CD-8 | Multi-select for batch archive/delete | Outstanding |
 | TL-7 | Tracker filter chip row above timeline | DONE — `LazyRow` of `FilterChip`s above the timeline content (`TimelineScreen.kt`); state lifted into `TimelineScreen` as a `Set<Long>`. "All" chip clears the selection. Filtering happens client-side over the existing `timelineEvents` snapshot — no DAO change. Caption updates to `Timeline · N of M filtered` when a filter is active. Stale ids prune themselves via `LaunchedEffect` keyed on the active tracker set. Smoke-tested on emulator: 4 trackers → tap "Commute" → 6 records → 3 events filtered. |
-| MN-5 | Minimal vertical balance (design call) | Outstanding |
+| MN-5 | Minimal vertical balance (design call) | DONE — option (b): folded the `{position} of {total} · {name}` pill + dot indicators into the per-page centered `Column` (after the hint text), so they flow with the rest of the stack as one balanced block. Removed the outer `Box.align(BottomCenter)` block that previously pinned them to the bottom edge. Chevron + history slide-up lose their conditional 56 dp bottom padding (now uniform 16 dp). Each page now reads its own `page` index for the pill/dot state, so swiping between pages keeps both copies coherent during the transition. Smoke-tested on emulator with 2 trackers: `Running since HH:mm` pill, `1 of 2 · Commute` pill, then dot row, all centered together. |
 | DB-6 | Time-range selector (7D / 30D / All) on Dashboard | DONE — `SingleChoiceSegmentedButtonRow` rendered between the summary cards and the Activity bar chart. New private enum `DashboardRange` (Week=7D / Month=30D / All) carries the cutoff in millis. The chart's per-tracker counts come from a `Map<Long, Int>` computed client-side from the `timelineEvents` snapshot; All-time falls back to `Tracker.totalRecords`. Empty-range state: the chart is replaced with a "No activity in this range" Card. Only the Activity chart is filtered — Today / All-Time / Average summary cards stay literal to avoid surprise. Smoke-tested on emulator: tap 7D selects with check, bars unchanged for fresh data. |
 | GS-5 | Instrumented swipe-gesture test (depends on F1/F2) | DONE — `app/src/androidTest/java/com/deltatime/SwipeableTrackerRowTest.kt` (4 cases) covers idle swipeRight→onStart, idle swipeLeft→onArchive, running swipeLeft→onStop, running swipeRight→no-op. Uses `createComposeRule()` + `performTouchInput { swipeRight()/swipeLeft() }`. Pulled in custom `HiltTestRunner` (F2 leftover) so `@HiltAndroidTest` is now usable. 5 instrumented tests green on Pixel_8_API_34. |
 | GS-6 | Swipe-to-archive / swipe-to-note in Gestural | DONE (archive only) — repurposed `SwipeToDismissBox` so idle rows accept both directions: right = start (existing), left = archive (new). Running rows still left = stop. `enableDismissFromEndToStart` always true; the LaunchedEffect routes `EndToStart` to `onArchive` when the row is idle and `onStop` when running. `SwipeBackground` paints orange + `Icons.Rounded.Archive` for the archive case (vs. red + Stop). Hint text on idle rows: `"Swipe right to start · left to archive"`. Snackbar undo deferred — relies on existing `archiveTracker` snackbar (`Archived "Wait"`); restoring from archive needs a `restoreTracker` repo method that doesn't exist yet. Smoke-tested on emulator: swipe-left on a Wait row → row disappears, snackbar `Archived "Wait"` fires. |
@@ -209,16 +209,14 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 
 21. **§16 UX#13 empty-state illustrations** — DONE in commit `2399479`. Shared `EmptyState(icon, title, actionLabel?, onAction?)` composable lives at `ui/components/EmptyState.kt`: renders a 96 dp `surfaceVariant`-tinted icon, an `onSurfaceVariant` `titleMedium` title, and an optional `FilledTonalButton` CTA, all centered on a `fillMaxSize()` `Column`. Wired into all 6 empty paths — `CardsScreen` / `MinimalScreen` / `GesturalScreen` (HourglassEmpty + "Create your first tracker"), `TimelineScreen` (Timeline + "Create your first tracker"), `DashboardScreen` (HourglassEmpty + "Create your first tracker", with vertical padding so the LazyColumn doesn't collapse it), `RecordHistorySheet` (History, no CTA — sheet is contextual). The previous five stub `Column` blocks all collapse into single `EmptyState(...)` calls. Smoke-tested on emulator (`pm clear` first to force the empty path): Cards renders a large hourglass + "No trackers yet" + "Create your first tracker" pill. Build + 60 unit tests still green.
 
-E3/E4/E7 (architecture / use-case rewrites) and design-call H items (CD-6 / CD-8 / MN-5) are the only outstanding items.
+22. **CD-6 + MN-5 + stale-doc sweep** — DONE (commit pending). CD-6: `CardsScreen.LazyColumn` gains an `item(key = "__cards_header__")` rendering `CardsHeader(trackerCount, runningCount)` — a `labelLarge` / `onSurfaceVariant` caption `N tracker(s) · M running` that fills the prior ~250 dp dead band above the first card. Pluralizes correctly. Verified on emulator at 1 and 2 trackers (`1 tracker · 1 running` → `2 trackers · 2 running`). MN-5: option (b) — pill `{page+1} of {trackers.size} · {name}` + dot row moved out of the bottom-pinned outer `Box.align(BottomCenter)` block and into the per-page centered `Column` after the hint text, so the whole composition (emoji / name / status pill / stats / hint / pager pill / dots) reads as one balanced centered block. Each page reads its own `page` parameter (instead of `pagerState.currentPage`) so both copies stay coherent during a swipe. Chevron + history slide-up lose their conditional `if (trackers.size > 1) 56.dp else 16.dp` bottom padding (now uniform `16.dp` since no bottom-pinned dots compete). Stale-doc sweep: stripped the four stale lines from `CLAUDE.md` (`navigation/Screen.kt` typed routes [deleted in B8], Kotlin Serialization 1.10.0 plumbing line [also B8], `plan.md` reference [file removed], "test directories still use `com.happypuppy.span`" [moved in B1]). Also fixed §16 inline status: items 13 and 14 were tagged `[NOT DONE]` but actually shipped in commits `2399479` and `3ccc337` — flipped to `[DONE]` with commit refs and Status Summary block updated to `Done (20)`. Build green; 60 unit tests still pass via `:app:testDebugUnitTest`. Smoke-tested debug APK on Pixel_8_API_34. Shared `EmptyState(icon, title, actionLabel?, onAction?)` composable lives at `ui/components/EmptyState.kt`: renders a 96 dp `surfaceVariant`-tinted icon, an `onSurfaceVariant` `titleMedium` title, and an optional `FilledTonalButton` CTA, all centered on a `fillMaxSize()` `Column`. Wired into all 6 empty paths — `CardsScreen` / `MinimalScreen` / `GesturalScreen` (HourglassEmpty + "Create your first tracker"), `TimelineScreen` (Timeline + "Create your first tracker"), `DashboardScreen` (HourglassEmpty + "Create your first tracker", with vertical padding so the LazyColumn doesn't collapse it), `RecordHistorySheet` (History, no CTA — sheet is contextual). The previous five stub `Column` blocks all collapse into single `EmptyState(...)` calls. Smoke-tested on emulator (`pm clear` first to force the empty path): Cards renders a large hourglass + "No trackers yet" + "Create your first tracker" pill. Build + 60 unit tests still green.
+
+E3/E4/E7 (architecture / use-case rewrites) and CD-8 (multi-select batch ops) are the only outstanding items.
 
 ### Next session — pick up here
 
-Suggested order for the next iteration after `/clear`:
-
-1. **CD-6 ~250 dp empty space above first Cards card** — design call. The `Scaffold` sits the LazyColumn directly under the TopAppBar, but the first card lives well below the visible top because the LazyColumn has `top = 16.dp` content padding and the cards have no header item. Decide whether to add a "Recent / All" header, surface the FAB preset menu inline, or pull the first card upward with negative padding.
-2. **CD-8 multi-select for batch archive/delete** — design call. Long-press a TrackerCard to enter a selection mode, surface a contextual top app bar with archive/delete actions; needs a selection state in ViewModel.
-3. **MN-5 Minimal vertical balance** — design call. Currently the running pill sits roughly mid-height with hint+stats below. Decide whether to anchor the pill higher (so the page-indicator dots get more room), or center the whole stack (pill + dots + stats) as a single block.
-4. **Defer**: E3 / E4 / E7 (architecture / use-case rewrites — viewModel-as-composable-param, repo interface, use-case layer).
+1. **CD-8 multi-select for batch archive/delete** — design call. Long-press a TrackerCard to enter a selection mode, surface a contextual top app bar with archive/delete actions; needs a selection state in ViewModel.
+2. **Defer**: E3 / E4 / E7 (architecture / use-case rewrites — viewModel-as-composable-param, repo interface, use-case layer).
 
 ---
 
@@ -847,13 +845,16 @@ This section preserves the earlier UX recommendations document. Most items have 
 
 ### Low Priority (Enhancement)
 
-#### 13. Better Empty State Illustrations [NOT DONE]
-- Text-only empty states, no illustrations or animations
-- **Recommendation**: Use more engaging empty states with illustrations or animations
+#### 13. ~~Better Empty State Illustrations~~ [DONE]
+- Shared `EmptyState(icon, title, actionLabel?, onAction?)` at `ui/components/EmptyState.kt` (96 dp `surfaceVariant`-tinted icon over title + optional CTA)
+- Wired into all 6 empty paths: Cards / Timeline / Minimal / Dashboard / Gestural / RecordHistorySheet
+- Commit `2399479`
 
-#### 14. Adaptive Layout [NOT DONE]
-- No NavigationRail, WindowSizeClass, or tablet-specific adaptations
-- **Recommendation**: Implement NavigationRail, two-pane layouts for tablets/foldables
+#### 14. ~~Adaptive Layout~~ [DONE]
+- `MainActivity.DeltaTimeApp` reads `currentWindowAdaptiveInfo().windowSizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_MEDIUM_LOWER_BOUND)` (600 dp); ≥600 dp swaps bottom `NavigationBar` for side `NavigationRail` next to NavHost
+- Tab list extracted to `NAV_TABS`; `navigateTab(navController, route)` shared helper
+- Two-pane layouts for tablets/foldables not pursued
+- Commit `3ccc337`
 
 #### 15. ~~Theme and Personalization~~ [DONE]
 - Theme toggle (Light/Dark/System) via TopAppBar settings icon with radio dialog
@@ -897,13 +898,13 @@ This section preserves the earlier UX recommendations document. Most items have 
 1. **Phase 1** (Critical): Issues 1-3 - DONE (item 3 later inverted by §P1-P5)
 2. **Phase 2** (High): Issues 4-7 - DONE
 3. **Phase 3** (Polish): Issues 8-12 - DONE
-4. **Phase 4** (Enhancement): Issues 13-17 - MOSTLY DONE (13-14 not done)
+4. **Phase 4** (Enhancement): Issues 13-17 - DONE
 5. **Ongoing** (Quick Wins): Issues 18-20 - DONE
 
 ### Status Summary (assessed 2026-04-29)
 
-- **Done (18):** 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20
-- **Not done (2):** 13, 14
+- **Done (20):** 1-20
+- **Not done (0):** —
 
 ### Notes
 
