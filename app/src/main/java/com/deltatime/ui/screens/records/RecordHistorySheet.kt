@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TimestampRecord
 import com.deltatime.domain.model.Tracker
+import com.deltatime.ui.components.EmptyState
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.viewmodel.TrackerViewModel
 import java.time.ZoneId
@@ -72,18 +74,11 @@ fun RecordHistorySheet(
             HorizontalDivider()
 
             if (records.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No records yet",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Rounded.History,
+                    title = "No records yet",
+                    modifier = Modifier.padding(vertical = 32.dp),
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 400.dp),

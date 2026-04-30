@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
@@ -31,6 +32,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
+import com.deltatime.ui.components.EmptyState
 import com.deltatime.ui.screens.cards.AddTrackerDialog
 import com.deltatime.ui.util.formatStartTime
 import com.deltatime.ui.viewmodel.TrackerViewModel
@@ -68,21 +70,12 @@ fun GesturalScreen(
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (trackers.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "No trackers yet",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    FilledTonalButton(onClick = { showAddDialog = true }) {
-                        Text("Create your first tracker")
-                    }
-                }
+                EmptyState(
+                    icon = Icons.Rounded.HourglassEmpty,
+                    title = "No trackers yet",
+                    actionLabel = "Create your first tracker",
+                    onAction = { showAddDialog = true },
+                )
             } else {
                 // Hoisted above LazyColumn so the running-border animation doesn't
                 // restart when rows recycle on scroll.

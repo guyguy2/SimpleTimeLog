@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.Tracker
 import com.deltatime.domain.model.TrackerState
 import com.deltatime.ui.components.AnimatedCounter
+import com.deltatime.ui.components.EmptyState
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
 import com.deltatime.ui.util.parseColorHex
@@ -195,22 +197,13 @@ fun DashboardScreen(
 
             if (trackers.isEmpty()) {
                 item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "No trackers yet",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        FilledTonalButton(onClick = { showAddDialog = true }) {
-                            Text("Create your first tracker")
-                        }
-                    }
+                    EmptyState(
+                        icon = Icons.Rounded.HourglassEmpty,
+                        title = "No trackers yet",
+                        modifier = Modifier.padding(vertical = 32.dp),
+                        actionLabel = "Create your first tracker",
+                        onAction = { showAddDialog = true },
+                    )
                 }
             } else {
                 items(trackers, key = { it.id }) { tracker ->

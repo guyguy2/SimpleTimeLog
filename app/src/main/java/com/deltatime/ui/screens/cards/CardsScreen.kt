@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TrackerState
+import com.deltatime.ui.components.EmptyState
 import com.deltatime.ui.components.TrackerCard
 import com.deltatime.ui.screens.records.RecordHistorySheet
 import com.deltatime.ui.util.parseColorHex
@@ -90,16 +91,12 @@ fun CardsScreen(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             if (trackers.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No trackers yet. Tap + to create one!",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Rounded.HourglassEmpty,
+                    title = "No trackers yet",
+                    actionLabel = "Create your first tracker",
+                    onAction = { showAddDialog = true },
+                )
             } else {
                 // Hoisted above LazyColumn so the transition isn't recreated when items
                 // scroll out and back in (which restarted the pulse mid-cycle).

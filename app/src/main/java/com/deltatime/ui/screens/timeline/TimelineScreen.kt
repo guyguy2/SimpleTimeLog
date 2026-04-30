@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TimelineDayGroup
 import com.deltatime.domain.model.TimelineEvent
 import com.deltatime.domain.model.Tracker
+import com.deltatime.ui.components.EmptyState
 import com.deltatime.ui.components.formatDuration
 import com.deltatime.ui.screens.cards.AddTrackerDialog
 import com.deltatime.ui.screens.cards.TrackerManagementSheet
@@ -109,21 +111,12 @@ fun TimelineScreen(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             if (dayGroups.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "No events yet",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    FilledTonalButton(onClick = { showAddDialog = true }) {
-                        Text("Create your first tracker")
-                    }
-                }
+                EmptyState(
+                    icon = Icons.Rounded.Timeline,
+                    title = "No events yet",
+                    actionLabel = "Create your first tracker",
+                    onAction = { showAddDialog = true },
+                )
             } else {
                 TimelineContent(
                     dayGroups = filteredGroups,
