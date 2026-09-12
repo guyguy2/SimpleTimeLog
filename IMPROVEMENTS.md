@@ -1,6 +1,6 @@
 # DeltaTime - Codebase Improvement Report
 
-## 0. Status (last updated 2026-04-29 PM, after CD-8)
+## 0. Status (last updated 2026-09-12, after Wave 1)
 
 This section tracks which items in this report have been resolved. The body of the report below is preserved verbatim for reference; resolved items are also marked inline with `[DONE]`.
 
@@ -216,11 +216,35 @@ User picked: **B first** (build hygiene), **minimal architecture refactor** (onl
 
 23. **CD-8 multi-select batch archive/delete** — DONE in commit `1594e41`. New bulk DAO queries on `TrackerDao`: `archiveTrackers(ids: List<Long>): Int` and `deleteTrackers(ids: List<Long>): Int`, both `WHERE id IN (:ids)`. Repository wrappers short-circuit on empty lists. `TrackerViewModel` gains `selectedIds: StateFlow<Set<Long>>` + `toggleSelection(id)` / `clearSelection()` / `archiveSelected()` / `deleteSelected()`; the bulk methods emit `"Archived N tracker(s)"` / `"Deleted N tracker(s)"` snackbars and auto-clear the set. `MainActivity` swaps the `TopAppBar` to a contextual variant when `selectedIds.isNotEmpty()`: title `"{N} selected"`, navigationIcon `Close` clears selection, actions `Archive` + `Delete` (delete opens a confirmation `AlertDialog` reading `"Delete N tracker(s)?"`). Container/title colors switch to `secondaryContainer` / `onSecondaryContainer` to make selection mode visually distinct. Hardware/gesture back clears selection via `BackHandler(enabled = selectionMode)`. `CardsScreen` long-press now calls `viewModel.toggleSelection` (replaces the prior `selectedTrackerId` open-management-sheet path); plain tap toggles selection while in selection mode (instead of toggling the tracker). Selected rows render a 2 dp `primary`-color `Modifier.border` (an opaque-fill `background` is hidden by `ElevatedCard`'s container color, so border is the only reliable highlight). Smoke-tested end-to-end on Pixel_8_API_34: long-press first card → top app bar swaps to "1 selected" with archive (download-arrow), delete (red trash), and close (X) icons; tap second card → "2 selected" + visible primary border on both rows; tap delete → confirmation `"Delete 2 tracker(s)?"` → confirm → `Deleted 2 tracker(s)` snackbar fires, list returns to empty state, top app bar reverts to default `DeltaTime / 0 running · 0 today`. Build green; 60 unit tests still pass via `:app:testDebugUnitTest`.
 
-E3 / E4 / E7 (architecture / use-case rewrites) are the only outstanding items, all explicitly deferred.
+E3 / E4 / E7 (architecture / use-case rewrites) are the only outstanding items from the original audit, all explicitly deferred.
 
-### Next session — pick up here
+### Wave 1 (2026-09-12) - self-audit after the backlog was cleared
 
-1. **Defer**: E3 / E4 / E7 (architecture / use-case rewrites — viewModel-as-composable-param, repo interface, use-case layer). All other items in this document are resolved.
+Baseline at session start: `assembleDebug testDebugUnitTest` green with 60 JVM tests; `lintDebug` FAILED on one error (`UnusedContentLambdaTargetStateParameter`, `TrackerCard.kt`). Environment note: `app/build.gradle.kts` sets `jvmToolchain(21)`, so the wrapper must run under a JDK 21 (`JAVA_HOME=/Users/guy/.gradle/jdks/eclipse_adoptium-21-aarch64-os_x.2/jdk-21.0.7+6/Contents/Home`); JDK 17 fails `hiltJavaCompileDebug` with `invalid source release: 21`. Not a repo change.
+
+| Id | Title | Status |
+|----|-------|--------|
+| W1-1 | `StateIndicatorBadge` `AnimatedContent` ignored its target parameter: both the outgoing and incoming badge rendered the new state mid-transition, and lint flagged it as an error | DONE - `ca8b30f`. `targetState = state`, `contentKey` on the Idle/Running/Completed class so only real state changes animate, all visuals derived from the lambda's own target. `lintDebug` passes (0 errors). |
+| W1-2 | 11 Kotlin deprecation warnings: `hiltViewModel()` moved to `androidx.hilt.lifecycle.viewmodel.compose`; `TrendingFlat` / `TrendingUp` / `NoteAdd` / `DirectionsRun` are directional and should be `Icons.AutoMirrored.*` | DONE - `08b760b`. Dependency swapped `hilt-navigation-compose` -> `hilt-lifecycle-viewmodel-compose` (same 1.3.0, same `hiltNavigationCompose` version ref). Re-add the navigation artifact only if a screen ever needs `hiltViewModel(backStackEntry)`. App sources compile warning-free. |
+| W1-3 | Screen-level UI state in plain `remember {}` was lost on every rotation (the Activity has no `configChanges`, and the 600dp NavigationRail swap recreates it): open Add/Edit dialog plus typed name/emoji/color, Add Note text, theme picker, multi-select delete confirmation, Stop-all confirmation, management sheet and its sub-dialogs, Timeline tracker filter, Dashboard 7D/30D/All range and expanded row | DONE - `c686bf1`. Switched to `rememberSaveable` (all Bundle-saveable: Boolean, String, Int, Long?, enum, Set<Long>). Intentionally left transient: `TrackerManagementSheet.requestHistory` (one-shot trigger), `ActivityBarChart.animationTriggered` (animation only), `RecordHistorySheet.recordToDelete` (see W1-O3). No automated test: would need Compose `StateRestorationTester` under Robolectric, which the JVM suite is not wired for. |
+| W1-4 | CD-8 selection API (`toggleSelection` / `clearSelection` / `archiveSelected` / `deleteSelected`) had no tests | DONE - `96ee6a4`. 7 new `TrackerViewModelTest` cases (mockk + Turbine, existing style). JVM suite 60 -> 67, all green. |
+
+Open items found in Wave 1 (not fixed):
+
+| Id | Title | Notes |
+|----|-------|-------|
+| W1-O1 | `todayRecords` goes stale across midnight | `TrackerRepository.getAllTrackers()` recomputes `todayBoundsMs(LocalDate.now())` only when `observeRecordCount()` emits. An app left open past midnight, or resumed the next day before any write, keeps yesterday's today-counts (Cards footer, app-bar subtitle, Dashboard Today card) until the next insert/update. Fix idea: `combine` with a midnight ticker flow, or re-trigger on lifecycle `ON_RESUME`. Testable through the existing pure `todayBoundsMs` / `mapTrackers` seams plus a fake DAO. |
+| W1-O2 | `TimelineScreen` writes state during composition | `selectedTrackerId = null` in the `else` branch of `selectedTrackerId?.let { ... }` runs inside composition. Move into a `LaunchedEffect(trackers, selectedTrackerId)`. |
+| W1-O3 | `RecordHistorySheet.recordToDelete` is not saveable | It holds a `TimestampRecord` (not Parcelable), so the record delete confirmation still drops on rotation. Store the record id (`Long?`) in `rememberSaveable` and look the record up from the collected list. |
+| W1-O4 | Lint warnings (non-blocking, 33 total) | `DefaultLocale` on `String.format` in `formatDuration` (`TrackerCard.kt`); `UseKtx` `String.toColorInt()` in `ColorUtils.kt`; `RedundantLabel` on `<activity>` in the manifest; 7 unused template colors in `res/values/colors.xml` (`purple_200/500/700`, `teal_200/700`, `black`, `white`) - pre-existing dead resources, left in place per policy. Remaining warnings are newer-version notices for AGP / Gradle / libraries. |
+| W1-O5 | AGP 9 migration flags in `gradle.properties` | `android.newDsl=false`, `android.builtInKotlin=false`, `android.defaults.buildfeatures.resvalues=true`, `android.r8.optimizedResourceShrinking=false` etc. all warn "will be removed in AGP 10"; the `org.jetbrains.kotlin.android` plugin is deprecated in favour of AGP built-in Kotlin. Build-config decision for the user; not touched. |
+| W1-O6 | Template test boilerplate | `ExampleUnitTest` and `ExampleInstrumentedTest` are still the project-template stubs. Harmless; delete if desired. |
+
+### Next session - pick up here
+
+1. Baseline (JDK 21 required): `JAVA_HOME=/Users/guy/.gradle/jdks/eclipse_adoptium-21-aarch64-os_x.2/jdk-21.0.7+6/Contents/Home ./gradlew assembleDebug testDebugUnitTest lintDebug`. Expected: BUILD SUCCESSFUL, 67 JVM tests, lint 0 errors.
+2. Next wave is **Wave 2**. Suggested order: W1-O1 (midnight staleness - the only real data bug found; write the repository test first), then W1-O2 and W1-O3 (small Compose correctness fixes), then the W1-O4 lint sweep.
+3. Still deferred: E3 / E4 / E7 (architecture / use-case rewrites). W1-O5 needs a user decision before anyone touches `gradle.properties`.
 
 ---
 
