@@ -160,45 +160,50 @@ private fun StatChip(
 
 @Composable
 fun StateIndicatorBadge(state: TrackerState) {
-    val stateKey = when (state) {
+    // Idle/Running/Completed transitions animate; a Running badge whose `since`
+    // changes (or Completed whose lastDelta changes) just updates in place.
+    fun keyOf(s: TrackerState): String = when (s) {
         is TrackerState.Idle -> "idle"
         is TrackerState.Running -> "running"
         is TrackerState.Completed -> "completed"
     }
 
-    val color = when (state) {
-        is TrackerState.Idle -> MaterialTheme.colorScheme.surfaceVariant
-        is TrackerState.Running -> MaterialTheme.colorScheme.primaryContainer
-        is TrackerState.Completed -> MaterialTheme.colorScheme.tertiaryContainer
-    }
-
-    val text = when (state) {
-        is TrackerState.Idle -> "Idle"
-        is TrackerState.Running -> "Running since ${formatStartTime(state.since)}"
-        is TrackerState.Completed -> "Completed"
-    }
-
-    val icon = when (state) {
-        is TrackerState.Idle -> Icons.Rounded.Pause
-        is TrackerState.Running -> Icons.Rounded.PlayArrow
-        is TrackerState.Completed -> Icons.Rounded.CheckCircle
-    }
-
-    val contentColor = when (state) {
-        is TrackerState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
-        is TrackerState.Running -> MaterialTheme.colorScheme.onPrimaryContainer
-        is TrackerState.Completed -> MaterialTheme.colorScheme.onTertiaryContainer
-    }
-
     AnimatedContent(
-        targetState = stateKey,
+        targetState = state,
         transitionSpec = {
             (slideInVertically { it } + fadeIn())
                 .togetherWith(slideOutVertically { -it } + fadeOut())
                 .using(SizeTransform(clip = false))
         },
+        contentKey = { keyOf(it) },
         label = "state_badge"
-    ) { _ ->
+    ) { target ->
+        // Everything below is derived from the lambda's own target so the
+        // outgoing badge keeps its old text/colors while it slides away.
+        val color = when (target) {
+            is TrackerState.Idle -> MaterialTheme.colorScheme.surfaceVariant
+            is TrackerState.Running -> MaterialTheme.colorScheme.primaryContainer
+            is TrackerState.Completed -> MaterialTheme.colorScheme.tertiaryContainer
+        }
+
+        val text = when (target) {
+            is TrackerState.Idle -> "Idle"
+            is TrackerState.Running -> "Running since ${formatStartTime(target.since)}"
+            is TrackerState.Completed -> "Completed"
+        }
+
+        val icon = when (target) {
+            is TrackerState.Idle -> Icons.Rounded.Pause
+            is TrackerState.Running -> Icons.Rounded.PlayArrow
+            is TrackerState.Completed -> Icons.Rounded.CheckCircle
+        }
+
+        val contentColor = when (target) {
+            is TrackerState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
+            is TrackerState.Running -> MaterialTheme.colorScheme.onPrimaryContainer
+            is TrackerState.Completed -> MaterialTheme.colorScheme.onTertiaryContainer
+        }
+
         Surface(
             color = color,
             shape = MaterialTheme.shapes.small,
