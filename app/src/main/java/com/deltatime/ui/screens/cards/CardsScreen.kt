@@ -25,9 +25,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material3.*
@@ -49,7 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deltatime.domain.model.TrackerState
 import com.deltatime.ui.components.EmptyState
@@ -283,7 +283,7 @@ private fun FabMenu(
         )
         FabMenuItem(
             visible = expanded,
-            icon = Icons.Rounded.DirectionsRun,
+            icon = Icons.AutoMirrored.Rounded.DirectionsRun,
             label = "Run",
             onClick = { onPresetClick("Run") }
         )
@@ -648,7 +648,7 @@ fun TrackerManagementSheet(
                     headlineContent = { Text("Add note to last record") },
                     leadingContent = {
                         Icon(
-                            imageVector = Icons.Rounded.NoteAdd,
+                            imageVector = Icons.AutoMirrored.Rounded.NoteAdd,
                             contentDescription = null
                         )
                     },

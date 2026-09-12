@@ -17,7 +17,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.TrendingFlat
+import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -100,7 +100,7 @@ fun TrackerCard(
                     }
                     if (tracker.averageDelta != null) {
                         StatChip(
-                            icon = Icons.Rounded.TrendingFlat,
+                            icon = Icons.AutoMirrored.Rounded.TrendingFlat,
                             value = formatDuration(tracker.averageDelta)
                         )
                     }
