@@ -280,4 +280,92 @@ class TrackerViewModelTest {
         assertSame(first, second)
         assert(first !== third)
     }
+
+    // CD-8 multi-select
+
+    @Test
+    fun toggleSelectionAddsThenRemovesId() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.selectedIds.test {
+            assertEquals(emptySet<Long>(), awaitItem())
+            vm.toggleSelection(1L)
+            assertEquals(setOf(1L), awaitItem())
+            vm.toggleSelection(2L)
+            assertEquals(setOf(1L, 2L), awaitItem())
+            vm.toggleSelection(1L)
+            assertEquals(setOf(2L), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun clearSelectionEmptiesSet() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.toggleSelection(1L)
+        vm.toggleSelection(2L)
+        vm.clearSelection()
+        assertEquals(emptySet<Long>(), vm.selectedIds.value)
+    }
+
+    @Test
+    fun archiveSelectedForwardsIdsAndClearsSelection() = runTest(testDispatcher) {
+        coEvery { repository.archiveTrackers(match { it.toSet() == setOf(1L, 2L) }) } returns 2
+        val vm = newViewModel()
+        vm.toggleSelection(1L)
+        vm.toggleSelection(2L)
+        vm.userMessage.test {
+            vm.archiveSelected()
+            // Selection clears synchronously so the contextual app bar drops immediately.
+            assertEquals(emptySet<Long>(), vm.selectedIds.value)
+            advanceUntilIdle()
+            assertEquals("Archived 2 tracker(s)", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { repository.archiveTrackers(match { it.toSet() == setOf(1L, 2L) }) }
+    }
+
+    @Test
+    fun deleteSelectedForwardsIdsAndClearsSelection() = runTest(testDispatcher) {
+        coEvery { repository.deleteTrackers(match { it.toSet() == setOf(3L, 4L) }) } returns 2
+        val vm = newViewModel()
+        vm.toggleSelection(3L)
+        vm.toggleSelection(4L)
+        vm.userMessage.test {
+            vm.deleteSelected()
+            assertEquals(emptySet<Long>(), vm.selectedIds.value)
+            advanceUntilIdle()
+            assertEquals("Deleted 2 tracker(s)", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { repository.deleteTrackers(match { it.toSet() == setOf(3L, 4L) }) }
+    }
+
+    @Test
+    fun archiveSelectedNoOpsWhenSelectionEmpty() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.archiveSelected()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.archiveTrackers(any()) }
+    }
+
+    @Test
+    fun deleteSelectedNoOpsWhenSelectionEmpty() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.deleteSelected()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.deleteTrackers(any()) }
+    }
+
+    @Test
+    fun archiveSelectedFailureSurfacesSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.archiveTrackers(any()) } throws IllegalStateException("boom")
+        val vm = newViewModel()
+        vm.toggleSelection(1L)
+        vm.userMessage.test {
+            vm.archiveSelected()
+            advanceUntilIdle()
+            assertEquals("Failed to archive selection", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
