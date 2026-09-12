@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -76,9 +77,9 @@ fun TimelineScreen(
 ) {
     val dayGroups by viewModel.timelineEvents.collectAsStateWithLifecycle()
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var selectedTrackerId by remember { mutableStateOf<Long?>(null) }
-    var filterTrackerIds by remember { mutableStateOf(setOf<Long>()) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedTrackerId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var filterTrackerIds by rememberSaveable { mutableStateOf(setOf<Long>()) }
 
     // Drop filter ids that point at trackers that have since disappeared, so the
     // chip row can't show stale selections after a delete.

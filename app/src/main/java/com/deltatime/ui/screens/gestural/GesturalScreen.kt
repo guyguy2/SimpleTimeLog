@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -43,8 +44,8 @@ fun GesturalScreen(
     viewModel: TrackerViewModel = hiltViewModel()
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var showStopAllDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var showStopAllDialog by rememberSaveable { mutableStateOf(false) }
     val running = trackers.filter { it.state is TrackerState.Running }
     val idle = trackers.filter { it.state !is TrackerState.Running }
 

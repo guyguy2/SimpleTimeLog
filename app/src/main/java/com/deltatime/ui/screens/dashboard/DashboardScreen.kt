@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -52,9 +53,9 @@ fun DashboardScreen(
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     val timelineEvents by viewModel.timelineEvents.collectAsStateWithLifecycle()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var expandedTrackerId by remember { mutableStateOf<Long?>(null) }
-    var chartRange by remember { mutableStateOf(DashboardRange.All) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var expandedTrackerId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var chartRange by rememberSaveable { mutableStateOf(DashboardRange.All) }
 
     val totalRecords = trackers.sumOf { it.totalRecords }
     val todayRecords = trackers.sumOf { it.todayRecords }

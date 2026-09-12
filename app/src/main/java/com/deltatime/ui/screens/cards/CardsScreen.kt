@@ -67,8 +67,8 @@ fun CardsScreen(
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
     val selectionMode = selectedIds.isNotEmpty()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var selectedTrackerId by remember { mutableStateOf<Long?>(null) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedTrackerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
 
@@ -391,9 +391,9 @@ private fun TrackerFormDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String?, String?) -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var emoji by remember { mutableStateOf(initialEmoji ?: "") }
-    var selectedColorIndex by remember {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var emoji by rememberSaveable { mutableStateOf(initialEmoji ?: "") }
+    var selectedColorIndex by rememberSaveable {
         mutableIntStateOf(
             initialColorHex?.let { hex ->
                 TRACKER_COLOR_OPTIONS.indexOfFirst { (chipHex, _) ->
@@ -566,13 +566,13 @@ fun TrackerManagementSheet(
     onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var showDeleteConfirmation by remember { mutableStateOf(false) }
-    var showEditDialog by remember { mutableStateOf(false) }
-    var showNoteDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showEditDialog by rememberSaveable { mutableStateOf(false) }
+    var showNoteDialog by rememberSaveable { mutableStateOf(false) }
     // History opens AFTER this sheet animates away — see LaunchedEffect below — to
     // avoid the dual-sheet stack.
     var requestHistory by remember { mutableStateOf(false) }
-    var showRecordHistory by remember { mutableStateOf(false) }
+    var showRecordHistory by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
 
     LaunchedEffect(requestHistory) {
@@ -768,7 +768,7 @@ fun AddNoteDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var note by remember { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {

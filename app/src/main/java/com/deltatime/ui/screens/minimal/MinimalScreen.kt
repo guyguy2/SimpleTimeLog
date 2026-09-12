@@ -45,7 +45,7 @@ fun MinimalScreen(
     viewModel: TrackerViewModel = hiltViewModel()
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
 
     Scaffold(
