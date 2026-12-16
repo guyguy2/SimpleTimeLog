@@ -155,3 +155,8 @@ val trackers by viewModel.trackers.collectAsStateWithLifecycle()
 - Color parsing from hex strings is defensive (returns null on parse failure).
 - The five-tab structure is for A/B testing different UX approaches with shared business logic.
 - Never downgrade versions of libs in gradle files
+
+## Agent Execution
+
+- Use subagents (`invoke_subagent`, `run_workflow`, `/swarm`) and/or Rex panes running separate `agy` instances (`rex split` / `rex window new ... -- agy -i "..."` or `agy -p "..."`) as needed when parallelism, context isolation, or a live monitorable session makes sense. Skip delegation for trivial edits; isolate concurrent writers via `workspace: "share"` or `git worktree add`, and follow `/Users/guy/dev/android/AGENTS.md` (Section 4) and `android-orchestration`.
+- Prompt the user **one decision or action at a time** (multiple choice via `ask_question` when available, with `(Recommended)` first and a brief reason; see `/Users/guy/dev/android/AGENTS.md` Section 5).
