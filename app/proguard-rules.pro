@@ -1,21 +1,32 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep Hilt / Dagger generated classes and entry points
+-keep class dagger.hilt.** { *; }
+-keep class javax.inject.** { *; }
+-keep class **_HiltModules { *; }
+-keep class **_Factory { *; }
+-keep class **_MembersInjector { *; }
+-keep class hilt_aggregated_deps.** { *; }
+-keep class **Hilt_* { *; }
+-keepclassmembers class * {
+    @javax.inject.Inject <fields>;
+    @javax.inject.Inject <init>(...);
+}
+-keep class com.happypuppy.simpletimelog.widget.WidgetEntryPoint { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep Room database, entities, DAOs, and generated Impl classes
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao class * { *; }
+-keep class **_Impl { *; }
+-keep class com.happypuppy.simpletimelog.data.dao.TrackerStatsRow { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep domain enums used for DataStore / Room string serialization
+-keepclassmembers enum com.happypuppy.simpletimelog.domain.model.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Glance widget receiver and action callbacks
+-keep class com.happypuppy.simpletimelog.widget.** { *; }
+
+# Preserve source file and line numbers for readable crash traces
+-keepattributes SourceFile,LineNumberTable

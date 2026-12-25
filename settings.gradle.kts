@@ -19,6 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "span"
+rootProject.name = "SimpleTimeLog"
 include(":app")
- 

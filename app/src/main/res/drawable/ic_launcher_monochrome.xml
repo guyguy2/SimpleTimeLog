@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Single-color monochrome icon strictly inside 60dp safe zone -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,32A22,22 0,1 1,53.99 32"
+        android:strokeColor="#000000"
+        android:strokeWidth="4" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,39A15,15 0,0 1,67 61.5"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.5" />
+
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54,39m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+
+    <path
+        android:fillColor="#000000"
+        android:pathData="M67,61.5m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+
+    <path
+        android:fillColor="#000000"
+        android:pathData="M45.5,51.5h12.5a1.5,1.5 0,0 1,0 3h-12.5a1.5,1.5 0,0 1,0 -3z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M45.5,57.5h8.5a1.5,1.5 0,0 1,0 3h-8.5a1.5,1.5 0,0 1,0 -3z" />
+</vector>

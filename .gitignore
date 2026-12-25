@@ -1,16 +1,32 @@
+# Build outputs & Gradle
 *.iml
-.gradle
+.gradle/
 .kotlin/
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE & OS
+.idea/
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+*.swp
+
+# Signing & Secrets (NEVER commit)
+keystore.properties
+*.jks
+*.p12
+*.keystore
+*service-account*.json
+.env*
+
+# Play release notes scratch
+app/src/main/play/release-notes/
+
+# Local AI / agent scratch state
+.claude/
+.agents/
+.gemini/
+.aider*

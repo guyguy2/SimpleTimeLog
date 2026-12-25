@@ -1,3 +1,295 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DeltaTime</string>
+    <string name="app_name">Simple Time Log</string>
+
+    <!-- Navigation & Chrome -->
+    <string name="nav_back">Navigate back</string>
+    <string name="nav_tab_trackers">Trackers</string>
+    <string name="nav_tab_timeline">Timeline</string>
+    <string name="nav_tab_insights">Insights</string>
+    <string name="nav_tab_cd">%1$s tab</string>
+    <string name="app_bar_subtitle">%1$d running &#183; %2$d today</string>
+    <string name="cd_open_settings">Open settings</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_close_search">Close search</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_sort_trackers">Sort trackers</string>
+    <string name="cd_add_tracker">Add tracker</string>
+    <string name="cd_stop_all_running">Stop all running trackers (%1$d)</string>
+    <string name="cd_tracker_options">Tracker options</string>
+    <string name="cd_move_up">Move tracker up</string>
+    <string name="cd_move_down">Move tracker down</string>
+    <string name="cd_exit_selection">Exit selection</string>
+    <string name="cd_archive_selected">Archive selected</string>
+    <string name="cd_delete_selected">Delete selected</string>
+    <string name="cd_start_tracker">Start tracker</string>
+    <string name="cd_stop_tracker">Stop tracker</string>
+    <string name="cd_stamp_tracker">Log timestamp</string>
+    <string name="cd_delete_record">Delete record</string>
+    <string name="cd_edit_record">Edit record</string>
+    <string name="cd_show_details">Show details</string>
+    <string name="cd_hide_details">Hide details</string>
+    <string name="cd_add_manual_record">Log manual entry</string>
+    <string name="cd_color_selected">%1$s, selected</string>
+
+    <!-- Actions -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_create">Create</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_stop_all">Stop all</string>
+    <string name="action_close">Close</string>
+    <string name="action_all">All</string>
+    <string name="action_create_first_tracker">Create your first tracker</string>
+
+    <!-- View modes & Sort -->
+    <string name="view_mode_cards">Cards</string>
+    <string name="view_mode_focus">Focus</string>
+    <string name="view_mode_swipe">Swipe</string>
+    <string name="sort_manual">Manual order</string>
+    <string name="sort_recent">Most recent</string>
+    <string name="sort_name">Name (A-Z)</string>
+    <string name="sort_most_used">Most logged</string>
+
+    <!-- Trackers screen -->
+    <string name="trackers_search_hint">Search trackers&#8230;</string>
+    <string name="trackers_empty_title">No trackers yet</string>
+    <string name="trackers_empty_subtitle">Create a tracker to log start-to-end spans or quick one-tap timestamps.</string>
+    <string name="trackers_search_empty_title">No matching trackers</string>
+    <string name="trackers_search_empty_subtitle">Try a different search term or clear the filter.</string>
+    <plurals name="trackers_header_count">
+        <item quantity="one">%1$d tracker &#183; %2$d running</item>
+        <item quantity="other">%1$d trackers &#183; %2$d running</item>
+    </plurals>
+    <string name="selection_count">%1$d selected</string>
+    <string name="preset_custom">Custom&#8230;</string>
+    <string name="preset_wait">Wait</string>
+    <string name="preset_run">Run</string>
+    <string name="preset_commute">Commute</string>
+    <string name="preset_water">Water</string>
+
+    <!-- Tracker states & cards -->
+    <string name="state_idle">Idle</string>
+    <string name="state_running_since">Running since %1$s</string>
+    <string name="state_running">Running</string>
+    <string name="state_completed">Completed</string>
+    <string name="state_stamped_at">Stamped %1$s</string>
+    <string name="state_instant_ready">Tap to stamp</string>
+    <string name="state_tap_to_start">Tap to start</string>
+    <string name="card_long_click_label">Select tracker</string>
+    <string name="card_footer_total_separator"> total &#183; </string>
+    <string name="card_footer_today_suffix"> today</string>
+    <string name="focus_hint_multi">Tap to log &#183; Swipe for next</string>
+    <string name="focus_hint_single">Tap to log &#183; Long-press to add tracker</string>
+    <string name="focus_page_pill">%1$d of %2$d &#183; %3$s</string>
+    <string name="focus_recent_heading">Recent</string>
+    <string name="focus_last_label">Last</string>
+    <string name="focus_average_label">Average</string>
+    <string name="focus_today_total">%1$d today, %2$d total</string>
+    <string name="swipe_section_running">Running</string>
+    <string name="swipe_section_ready">Ready</string>
+    <string name="swipe_hint_running">Swipe left to stop</string>
+    <string name="swipe_hint_span_idle">Swipe right to start &#183; left to archive</string>
+    <string name="swipe_hint_instant_idle">Swipe right to stamp &#183; left to archive</string>
+    <plurals name="record_count_label">
+        <item quantity="one">%1$d record</item>
+        <item quantity="other">%1$d records</item>
+    </plurals>
+
+    <!-- Tracker form & management -->
+    <string name="dialog_create_tracker_title">Create Tracker</string>
+    <string name="dialog_edit_tracker_title">Edit Tracker</string>
+    <string name="field_name">Name</string>
+    <string name="field_mode_label">Logging mode</string>
+    <string name="mode_span_label">Start / Stop</string>
+    <string name="mode_span_subtitle">Measure elapsed duration between start and end</string>
+    <string name="mode_instant_label">Quick Stamp</string>
+    <string name="mode_instant_subtitle">Log a single timestamp with one tap</string>
+    <string name="field_emoji_label">Emoji (optional)</string>
+    <string name="field_custom_emoji">Custom emoji</string>
+    <string name="field_color_label">Color (optional)</string>
+    <string name="color_default">Default</string>
+    <string name="color_red">Red</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_indigo">Indigo</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_cyan">Cyan</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_green">Green</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_deep_orange">Deep Orange</string>
+
+    <string name="mgmt_edit_tracker">Edit tracker</string>
+    <string name="mgmt_view_history">View history</string>
+    <string name="mgmt_log_manual">Log manual entry</string>
+    <string name="mgmt_add_note">Add note to last record</string>
+    <string name="mgmt_archive_tracker">Archive tracker</string>
+    <string name="mgmt_delete_tracker">Delete tracker</string>
+    <string name="dialog_add_note_title">Add Note</string>
+    <string name="field_note">Note</string>
+    <string name="dialog_delete_tracker_title">Delete tracker?</string>
+    <string name="dialog_delete_tracker_message">This will permanently delete &#8220;%1$s&#8221; and all %2$d record(s). This action cannot be undone.</string>
+    <string name="dialog_delete_selected_title">Delete %1$d tracker(s)?</string>
+    <string name="dialog_delete_selected_message">This will permanently delete the selected tracker(s) and all their records. This action cannot be undone.</string>
+    <string name="dialog_stop_all_title">Stop all trackers?</string>
+    <string name="dialog_stop_all_message">This will stop %1$d running tracker(s).</string>
+
+    <!-- Record history & editor -->
+    <string name="history_title_format">%1$s &#8212; History</string>
+    <string name="history_empty_title">No records yet</string>
+    <string name="history_empty_subtitle">Tap the tracker to log a span or add a past entry manually.</string>
+    <string name="dialog_delete_record_title">Delete record?</string>
+    <string name="dialog_delete_record_message">Delete the record from %1$s? This cannot be undone.</string>
+    <string name="dialog_edit_record_title">Edit Record</string>
+    <string name="dialog_manual_record_title">Log Manual Entry</string>
+    <string name="field_start_date">Start date</string>
+    <string name="field_start_time">Start time</string>
+    <string name="field_end_date">End date</string>
+    <string name="field_end_time">End time</string>
+    <string name="field_include_end_time">Record end time (span)</string>
+    <string name="field_note_optional">Note (optional)</string>
+    <string name="error_end_before_start">End time must be at or after start time.</string>
+    <string name="record_badge_stamp">Stamp</string>
+
+    <!-- Timeline screen -->
+    <string name="timeline_search_hint">Search timeline or notes&#8230;</string>
+    <string name="timeline_empty_title">No events yet</string>
+    <string name="timeline_empty_subtitle">Start or stamp a tracker to see your chronological log here.</string>
+    <string name="timeline_filter_empty_title">No matching events</string>
+    <string name="timeline_filter_empty_subtitle">Adjust the search, range, or tracker filters to see more logs.</string>
+    <string name="timeline_caption_all">Timeline &#183; %1$d records</string>
+    <string name="timeline_caption_filtered">Timeline &#183; %1$d of %2$d shown</string>
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+    <string name="day_days_ago">%1$d days ago &#183; %2$s</string>
+    <string name="tracker_unknown">Unknown</string>
+
+    <!-- Insights screen -->
+    <string name="insights_today">Today</string>
+    <string name="insights_records_subtitle">records</string>
+    <string name="insights_all_time">All Time</string>
+    <string name="insights_total_subtitle">total</string>
+    <string name="insights_average">Average</string>
+    <string name="insights_across_trackers">across spans</string>
+    <string name="insights_streak">Streak</string>
+    <plurals name="insights_streak_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="insights_range_7d">7D</string>
+    <string name="insights_range_30d">30D</string>
+    <string name="insights_range_all">All</string>
+    <string name="insights_range_custom">Custom</string>
+    <string name="insights_activity_title">Activity</string>
+    <string name="insights_no_activity">No activity in this range</string>
+    <string name="insights_trackers_heading">Trackers</string>
+    <string name="insights_total_suffix"> total</string>
+    <string name="insights_last_inline">Last: %1$s</string>
+    <string name="insights_avg_inline">Avg: %1$s</string>
+    <string name="insights_last_duration">Last duration</string>
+    <string name="insights_min_duration">Shortest</string>
+    <string name="insights_median_duration">Median</string>
+    <string name="insights_max_duration">Longest</string>
+    <string name="insights_current_streak">Current streak</string>
+    <string name="insights_records_suffix"> records</string>
+    <string name="insights_faster_than_avg">%1$d%% faster than average</string>
+    <string name="insights_slower_than_avg">%1$d%% slower than average</string>
+    <string name="dialog_custom_range_title">Custom Date Range</string>
+    <string name="field_from_date">From</string>
+    <string name="field_to_date">To</string>
+
+    <!-- Settings screen (Option A) -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_preferences">Preferences</string>
+    <string name="settings_section_data">Data &amp; Backup</string>
+    <string name="settings_section_support">Support &amp; About</string>
+
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color_title">Dynamic color</string>
+    <string name="settings_dynamic_color_subtitle">Match wallpaper colors</string>
+
+    <string name="settings_default_view_title">Default tracker view</string>
+    <string name="settings_time_format_title">Time format</string>
+    <string name="settings_time_format_system">System</string>
+    <string name="settings_time_format_12h">12-hour</string>
+    <string name="settings_time_format_24h">24-hour</string>
+    <string name="settings_haptics_title">Haptic feedback</string>
+    <string name="settings_haptics_subtitle">Subtle vibration when logging timestamps</string>
+
+    <string name="settings_archived_title">Archived trackers</string>
+    <plurals name="settings_archived_subtitle">
+        <item quantity="one">%1$d archived tracker</item>
+        <item quantity="other">%1$d archived trackers</item>
+    </plurals>
+    <string name="settings_archived_empty_subtitle">No archived trackers</string>
+    <string name="settings_export_json_title">Export JSON backup</string>
+    <string name="settings_export_json_subtitle">Full offline backup of trackers and records</string>
+    <string name="settings_import_json_title">Import JSON backup</string>
+    <string name="settings_import_json_subtitle">Merge trackers and records from a JSON file</string>
+    <string name="settings_export_csv_title">Export CSV</string>
+    <string name="settings_export_csv_subtitle">Spreadsheet-friendly table of all records</string>
+    <string name="settings_import_csv_title">Import CSV</string>
+    <string name="settings_import_csv_subtitle">Import records from a CSV file</string>
+
+    <string name="settings_rate_app_title">Rate on Google Play</string>
+    <string name="settings_rate_app_subtitle">Share a quick review if Simple Time Log helps you</string>
+    <string name="settings_about_title">About %1$s</string>
+    <string name="settings_version_summary">Version %1$s</string>
+
+    <!-- Archived trackers screen -->
+    <string name="archived_title">Archived Trackers</string>
+    <string name="archived_empty_title">No archived trackers</string>
+    <string name="archived_empty_subtitle">Archived trackers appear here so you can restore them anytime.</string>
+
+    <!-- Dedicated About Screen (Option A) -->
+    <string name="about_title">About</string>
+    <string name="about_version_badge">Version %1$s</string>
+    <string name="about_tagline">Log start-to-end spans and quick timestamps without a ticking stopwatch.</string>
+    <string name="about_trust_badge">Offline &#183; Ad-free &#183; No data collected</string>
+    <string name="about_privacy_policy_title">Privacy Policy</string>
+    <string name="about_privacy_policy_url" translatable="false">https://guyguy2.github.io/SimpleTimeLog/privacy.html</string>
+    <string name="about_licenses_title">Open-source licenses</string>
+    <string name="about_licenses_body">Simple Time Log is built with open-source AndroidX Jetpack Compose, Material 3, Room, DataStore, Glance, Hilt, Kotlin Coroutines, and the Inter Variable font (SIL OFL 1.1).</string>
+    <string name="about_publisher_name">Happy Puppy Apps</string>
+    <string name="about_copyright">&#169; 2026 Happy Puppy Apps</string>
+    <string name="about_link_open_error">No app available to open this link.</string>
+
+    <!-- Feedback messages -->
+    <string name="msg_created">Created &#8220;%1$s&#8221;</string>
+    <string name="msg_created_started">Created and started &#8220;%1$s&#8221;</string>
+    <string name="msg_updated">Updated &#8220;%1$s&#8221;</string>
+    <string name="msg_deleted">Deleted &#8220;%1$s&#8221;</string>
+    <string name="msg_archived">Archived &#8220;%1$s&#8221;</string>
+    <string name="msg_archived_many">Archived %1$d tracker(s)</string>
+    <string name="msg_restored">Restored &#8220;%1$s&#8221;</string>
+    <string name="msg_restored_many">Restored %1$d tracker(s)</string>
+    <string name="msg_deleted_many">Deleted %1$d tracker(s)</string>
+    <string name="msg_stopped_many">Stopped %1$d tracker(s)</string>
+    <string name="msg_stamped">Stamped &#8220;%1$s&#8221;</string>
+    <string name="msg_record_added">Entry logged</string>
+    <string name="msg_record_updated">Record updated</string>
+    <string name="msg_record_deleted">Record deleted</string>
+    <string name="msg_note_added">Note saved</string>
+    <string name="msg_export_success">Export saved (%1$d records)</string>
+    <string name="msg_import_success">Imported %1$d tracker(s) and %2$d record(s)</string>
+    <string name="msg_export_error">Could not export file</string>
+    <string name="msg_import_error">Could not import file</string>
+    <string name="msg_generic_error">Action failed. Please try again.</string>
+
+    <!-- Glance Home-Screen Widget -->
+    <string name="widget_title">Simple Time Log</string>
+    <string name="widget_description">Quickly start, stop, or stamp your trackers from the home screen.</string>
+    <string name="widget_empty">No trackers yet. Tap to open.</string>
+    <string name="widget_tap_to_open">Tap to open Simple Time Log</string>
+    <string name="widget_action_start">Start</string>
+    <string name="widget_action_stop">Stop</string>
+    <string name="widget_action_stamp">Stamp</string>
 </resources>

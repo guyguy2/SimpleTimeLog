@@ -1,0 +1,471 @@
+package com.happypuppy.simpletimelog
+
+import android.app.Activity
+import android.os.Bundle
+import android.text.format.DateFormat
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.window.core.layout.WindowSizeClass
+import com.happypuppy.simpletimelog.domain.model.ThemeMode
+import com.happypuppy.simpletimelog.domain.model.TrackerState
+import com.happypuppy.simpletimelog.ui.screens.cards.TrackersScreen
+import com.happypuppy.simpletimelog.ui.screens.dashboard.InsightsScreen
+import com.happypuppy.simpletimelog.ui.screens.settings.AppAboutScreen
+import com.happypuppy.simpletimelog.ui.screens.settings.ArchivedTrackersScreen
+import com.happypuppy.simpletimelog.ui.screens.settings.SettingsScreen
+import com.happypuppy.simpletimelog.ui.screens.timeline.TimelineScreen
+import com.happypuppy.simpletimelog.ui.shared.AppConfirmationDialog
+import com.happypuppy.simpletimelog.ui.shared.AppSpacing
+import com.happypuppy.simpletimelog.ui.theme.SimpleTimeLogTheme
+import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.resolveUse24Hour
+import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            SimpleTimeLogApp()
+        }
+    }
+}
+
+private const val ROUTE_TRACKERS = "trackers"
+private const val ROUTE_TIMELINE = "timeline"
+private const val ROUTE_INSIGHTS = "insights"
+private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_ARCHIVED = "archived"
+private const val ROUTE_ABOUT = "about"
+
+private data class NavTabSpec(
+    val route: String,
+    val icon: ImageVector,
+    val labelRes: Int,
+)
+
+private val NAV_TABS = listOf(
+    NavTabSpec(ROUTE_TRACKERS, Icons.Rounded.ViewAgenda, R.string.nav_tab_trackers),
+    NavTabSpec(ROUTE_TIMELINE, Icons.Rounded.Timeline, R.string.nav_tab_timeline),
+    NavTabSpec(ROUTE_INSIGHTS, Icons.Rounded.BarChart, R.string.nav_tab_insights),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SimpleTimeLogApp() {
+    val navController = rememberNavController()
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = currentBackStackEntry?.destination?.route
+    val isTopLevelTab = currentDestination == null || NAV_TABS.any { it.route == currentDestination }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val viewModel: TrackerViewModel = hiltViewModel()
+    val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
+    val selectionMode = selectedIds.isNotEmpty() && currentDestination == ROUTE_TRACKERS
+
+    var showDeleteConfirmation by rememberSaveable { mutableStateOf(false) }
+    var searchVisible by rememberSaveable { mutableStateOf(false) }
+
+    val useRail = currentWindowAdaptiveInfo().windowSizeClass
+        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+
+    val darkTheme = when (prefs.themeMode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+
+    val context = LocalContext.current
+    val use24Hour = remember(prefs.timeFormat, context) {
+        resolveUse24Hour(prefs.timeFormat, DateFormat.is24HourFormat(context))
+    }
+
+    // W1-O1: re-check day boundary on every ON_RESUME so todayRecords never stays stale.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshDayBoundary()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(currentDestination) {
+        if (currentDestination != ROUTE_TRACKERS && currentDestination != ROUTE_TIMELINE) {
+            searchVisible = false
+        }
+        if (currentDestination != ROUTE_TRACKERS && selectedIds.isNotEmpty()) {
+            viewModel.clearSelection()
+        }
+    }
+
+    BackHandler(enabled = selectionMode) {
+        viewModel.clearSelection()
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarFeedback.collect { feedback ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = feedback.message,
+                actionLabel = feedback.undoLabel,
+                duration = if (feedback.onUndo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                feedback.onUndo?.invoke()
+            }
+        }
+    }
+
+    val runningCount = trackers.count { it.state is TrackerState.Running }
+    val todayCount = trackers.sumOf { it.todayRecords }
+    val supportsSearch = currentDestination == ROUTE_TRACKERS || currentDestination == ROUTE_TIMELINE
+
+    SimpleTimeLogTheme(
+        darkTheme = darkTheme,
+        dynamicColor = prefs.dynamicColor,
+        hapticsEnabled = prefs.hapticsEnabled,
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            snackbarHost = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = if (isTopLevelTab) 88.dp else 16.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    SnackbarHost(snackbarHostState)
+                }
+            },
+            topBar = {
+                if (isTopLevelTab) {
+                    if (selectionMode) {
+                        TopAppBar(
+                            title = {
+                                Text(stringResource(R.string.selection_count, selectedIds.size))
+                            },
+                            navigationIcon = {
+                                IconButton(
+                                    onClick = { viewModel.clearSelection() },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = AppSpacing.minTouchTarget,
+                                        minHeight = AppSpacing.minTouchTarget,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.cd_exit_selection),
+                                    )
+                                }
+                            },
+                            actions = {
+                                IconButton(
+                                    onClick = { viewModel.archiveSelected() },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = AppSpacing.minTouchTarget,
+                                        minHeight = AppSpacing.minTouchTarget,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Archive,
+                                        contentDescription = stringResource(R.string.cd_archive_selected),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showDeleteConfirmation = true },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = AppSpacing.minTouchTarget,
+                                        minHeight = AppSpacing.minTouchTarget,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = stringResource(R.string.cd_delete_selected),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        )
+                    } else {
+                        TopAppBar(
+                            title = {
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.titleLarge,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.app_bar_subtitle, runningCount, todayCount),
+                                        style = MaterialTheme.typography.labelMedium.tabular(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            actions = {
+                                if (supportsSearch) {
+                                    IconButton(
+                                        onClick = { searchVisible = !searchVisible },
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = AppSpacing.minTouchTarget,
+                                            minHeight = AppSpacing.minTouchTarget,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (searchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                                            contentDescription = stringResource(
+                                                if (searchVisible) R.string.cd_close_search else R.string.cd_search,
+                                            ),
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { navController.navigate(ROUTE_SETTINGS) },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = AppSpacing.minTouchTarget,
+                                        minHeight = AppSpacing.minTouchTarget,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = stringResource(R.string.cd_open_settings),
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        )
+                    }
+                }
+            },
+            bottomBar = {
+                if (isTopLevelTab && !useRail) {
+                    NavigationBar {
+                        NAV_TABS.forEach { tab ->
+                            val label = stringResource(tab.labelRes)
+                            NavigationBarItem(
+                                selected = currentDestination == tab.route,
+                                onClick = { navigateTab(navController, tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = stringResource(R.string.nav_tab_cd, label),
+                                    )
+                                },
+                                label = { Text(label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (isTopLevelTab && useRail) {
+                    NavigationRail {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            NAV_TABS.forEach { tab ->
+                                val label = stringResource(tab.labelRes)
+                                NavigationRailItem(
+                                    selected = currentDestination == tab.route,
+                                    onClick = { navigateTab(navController, tab.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = stringResource(R.string.nav_tab_cd, label),
+                                        )
+                                    },
+                                    label = { Text(label) },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = ROUTE_TRACKERS,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    composable(ROUTE_TRACKERS) {
+                        TrackersScreen(
+                            use24Hour = use24Hour,
+                            searchVisible = searchVisible,
+                            onDismissSearch = { searchVisible = false },
+                            viewModel = viewModel,
+                        )
+                    }
+                    composable(ROUTE_TIMELINE) {
+                        TimelineScreen(
+                            use24Hour = use24Hour,
+                            searchVisible = searchVisible,
+                            onDismissSearch = { searchVisible = false },
+                            viewModel = viewModel,
+                        )
+                    }
+                    composable(ROUTE_INSIGHTS) {
+                        InsightsScreen(viewModel = viewModel)
+                    }
+                    composable(ROUTE_SETTINGS) {
+                        SettingsScreen(
+                            viewModel = viewModel,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToArchived = { navController.navigate(ROUTE_ARCHIVED) },
+                            onNavigateToAbout = { navController.navigate(ROUTE_ABOUT) },
+                        )
+                    }
+                    composable(ROUTE_ARCHIVED) {
+                        ArchivedTrackersScreen(
+                            viewModel = viewModel,
+                            onNavigateBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(ROUTE_ABOUT) {
+                        AppAboutScreen(
+                            onNavigateBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showDeleteConfirmation) {
+            AppConfirmationDialog(
+                title = stringResource(R.string.dialog_delete_selected_title, selectedIds.size),
+                message = stringResource(R.string.dialog_delete_selected_message),
+                confirmLabel = stringResource(R.string.action_delete),
+                dismissLabel = stringResource(R.string.action_cancel),
+                isDestructive = true,
+                onConfirm = {
+                    viewModel.deleteSelected()
+                    showDeleteConfirmation = false
+                },
+                onDismiss = { showDeleteConfirmation = false },
+            )
+        }
+    }
+}
+
+private fun navigateTab(
+    navController: NavHostController,
+    route: String,
+) {
+    navController.navigate(route) {
+        popUpTo(ROUTE_TRACKERS) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}

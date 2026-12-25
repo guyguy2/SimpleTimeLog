@@ -1,0 +1,468 @@
+package com.happypuppy.simpletimelog.ui.viewmodel
+
+import android.util.Log
+import app.cash.turbine.test
+import com.happypuppy.simpletimelog.data.repository.ImportSummary
+import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
+import com.happypuppy.simpletimelog.data.repository.TrackerRepository
+import com.happypuppy.simpletimelog.data.repository.UserPreferences
+import com.happypuppy.simpletimelog.domain.model.ThemeMode
+import com.happypuppy.simpletimelog.domain.model.TimelineDayGroup
+import com.happypuppy.simpletimelog.domain.model.Tracker
+import com.happypuppy.simpletimelog.domain.model.TrackerMode
+import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
+import com.happypuppy.simpletimelog.domain.model.TrackerState
+import com.happypuppy.simpletimelog.widget.WidgetUpdater
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TrackerViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var repository: TrackerRepository
+    private lateinit var themeRepository: ThemePreferencesRepository
+    private val widgetUpdater = object : WidgetUpdater {
+        var refreshCount = 0
+        override suspend fun refresh() {
+            refreshCount++
+        }
+    }
+    private val trackersFlow = MutableStateFlow<List<Tracker>>(emptyList())
+    private val archivedFlow = MutableStateFlow<List<Tracker>>(emptyList())
+    private val timelineFlow = MutableStateFlow<List<TimelineDayGroup>>(emptyList())
+    private val themeFlow = MutableStateFlow(ThemeMode.SYSTEM)
+    private val prefsFlow = MutableStateFlow(UserPreferences())
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        mockkStatic(Log::class)
+        every { Log.e(any(), any(), any()) } returns 0
+        every { Log.e(any(), any<String>()) } returns 0
+
+        repository = mockk(relaxed = true)
+        themeRepository = mockk(relaxed = true)
+        every { repository.getAllTrackers() } returns trackersFlow
+        every { repository.getArchivedTrackers() } returns archivedFlow
+        every { repository.getTimelineEvents() } returns timelineFlow
+        every { themeRepository.themeMode } returns themeFlow
+        every { themeRepository.userPreferences } returns prefsFlow
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        unmockkStatic(Log::class)
+    }
+
+    private fun newViewModel() = TrackerViewModel(repository, themeRepository, widgetUpdater)
+
+    private fun tracker(
+        id: Long,
+        name: String,
+        sortOrder: Int = 0,
+        totalRecords: Int = 0,
+        mode: TrackerMode = TrackerMode.SPAN,
+    ) = Tracker(
+        id = id,
+        name = name,
+        emoji = null,
+        colorHex = null,
+        mode = mode,
+        sortOrder = sortOrder,
+        state = TrackerState.Idle,
+        currentStartTime = null,
+        lastDelta = null,
+        averageDelta = null,
+        totalRecords = totalRecords,
+        todayRecords = 0,
+    )
+
+    @Test
+    fun trackersStateFlowSurfacesRepoEmissions() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.trackers.test {
+            assertEquals(emptyList<Tracker>(), awaitItem())
+            val sample = listOf(tracker(1, "A"))
+            trackersFlow.value = sample
+            assertEquals(sample, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun trackersSortByNameWhenSortOrderChanges() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        trackersFlow.value = listOf(
+            tracker(1, "Zebra", sortOrder = 0),
+            tracker(2, "Alpha", sortOrder = 1),
+        )
+        vm.trackers.test {
+            assertEquals(emptyList<Tracker>(), awaitItem())
+            assertEquals(listOf("Zebra", "Alpha"), awaitItem().map { it.name })
+            prefsFlow.value = prefsFlow.value.copy(sortOrder = TrackerSortOrder.NAME)
+            assertEquals(listOf("Alpha", "Zebra"), awaitItem().map { it.name })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun timelineEventsStateFlowSurfacesRepoEmissions() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.timelineEvents.test {
+            assertEquals(emptyList<TimelineDayGroup>(), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun themeModeReflectsRepoFlow() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.themeMode.test {
+            assertEquals(ThemeMode.SYSTEM, awaitItem())
+            themeFlow.value = ThemeMode.DARK
+            assertEquals(ThemeMode.DARK, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun setThemeModeDelegatesToRepository() = runTest(testDispatcher) {
+        coEvery { themeRepository.setThemeMode(ThemeMode.DARK) } returns Unit
+        val vm = newViewModel()
+        vm.setThemeMode(ThemeMode.DARK)
+        advanceUntilIdle()
+        coVerify { themeRepository.setThemeMode(ThemeMode.DARK) }
+    }
+
+    @Test
+    fun createTrackerEmitsCreatedSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.createTracker("Run", null, null, TrackerMode.SPAN) } returns 1L
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.createTracker("Run")
+            advanceUntilIdle()
+            assertEquals("Created \"Run\"", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun createAndStartEmitsCombinedSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.createTracker("Run", "\uD83C\uDFC3", "#FF0000", TrackerMode.SPAN) } returns 7L
+        coEvery { repository.startTracker(7L) } returns 100L
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.createAndStart("Run", "\uD83C\uDFC3", "#FF0000")
+            advanceUntilIdle()
+            assertEquals("Created and started \"Run\"", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify { repository.startTracker(7L) }
+    }
+
+    @Test
+    fun toggleTrackerForwardsToRepository() = runTest(testDispatcher) {
+        coEvery { repository.toggleTracker(3L) } returns false
+        val vm = newViewModel()
+        vm.toggleTracker(3L)
+        advanceUntilIdle()
+        coVerify { repository.toggleTracker(3L) }
+    }
+
+    @Test
+    fun toggleInstantTrackerEmitsStampedSnackbar() = runTest(testDispatcher) {
+        trackersFlow.value = listOf(tracker(3L, "Water", mode = TrackerMode.INSTANT))
+        coEvery { repository.toggleTracker(3L) } returns true
+        val vm = newViewModel()
+        vm.trackers.test {
+            awaitItem()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.userMessage.test {
+            vm.toggleTracker(3L)
+            advanceUntilIdle()
+            assertEquals("Stamped \"Water\"", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun stopAllReportsAffectedRowCount() = runTest(testDispatcher) {
+        coEvery { repository.stopAllRunning() } returns 4
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.stopAll()
+            advanceUntilIdle()
+            assertEquals("Stopped 4 tracker(s)", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun addManualRecordEmitsEntryLogged() = runTest(testDispatcher) {
+        coEvery { repository.addManualRecord(1L, 1000L, 5000L, "morning") } returns 42L
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.addManualRecord(1L, 1000L, 5000L, "morning")
+            advanceUntilIdle()
+            assertEquals("Entry logged", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun updateRecordEmitsRecordUpdated() = runTest(testDispatcher) {
+        coEvery { repository.updateRecord(42L, 1000L, 6000L, "edited") } returns Unit
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.updateRecord(42L, 1000L, 6000L, "edited")
+            advanceUntilIdle()
+            assertEquals("Record updated", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun deleteRecordEmitsRecordDeleted() = runTest(testDispatcher) {
+        coEvery { repository.deleteRecord(11L) } returns Unit
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.deleteRecord(11L)
+            advanceUntilIdle()
+            assertEquals("Record deleted", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun addNoteEmitsSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.updateLastRecordNote(2L, "x") } returns Unit
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.addNoteToLastRecord(2L, "x")
+            advanceUntilIdle()
+            assertEquals("Note added", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun deleteTrackerEmitsNamedSnackbar() = runTest(testDispatcher) {
+        trackersFlow.value = listOf(tracker(5, "Coffee"))
+        coEvery { repository.deleteTracker(5L) } returns Unit
+        val vm = newViewModel()
+        vm.trackers.test {
+            awaitItem()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.userMessage.test {
+            vm.deleteTracker(5L)
+            advanceUntilIdle()
+            assertEquals("Deleted \"Coffee\"", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun archiveTrackerEmitsNamedSnackbarWithUndoAction() = runTest(testDispatcher) {
+        trackersFlow.value = listOf(tracker(9, "Sleep"))
+        coEvery { repository.archiveTracker(9L) } returns Unit
+        coEvery { repository.restoreTracker(9L) } returns Unit
+        val vm = newViewModel()
+        vm.trackers.test {
+            awaitItem()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.snackbarFeedback.test {
+            vm.archiveTracker(9L)
+            advanceUntilIdle()
+            val feedback = awaitItem()
+            assertEquals("Archived \"Sleep\"", feedback.message)
+            assertEquals("Undo", feedback.undoLabel)
+            assertNotNull(feedback.onUndo)
+            feedback.onUndo?.invoke()
+            advanceUntilIdle()
+            coVerify { repository.restoreTracker(9L) }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun updateTrackerEmitsUpdatedSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.updateTracker(1L, "Renamed", null, null, null) } returns Unit
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.updateTracker(1L, "Renamed", null, null)
+            advanceUntilIdle()
+            assertEquals("Updated \"Renamed\"", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun importJsonEmitsSummarySnackbar() = runTest(testDispatcher) {
+        coEvery { repository.importJson("{}") } returns ImportSummary(2, 5)
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.importJson("{}")
+            advanceUntilIdle()
+            assertEquals("Imported 2 tracker(s) and 5 record(s)", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun safeLaunchSurfacesExceptionAsSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.toggleTracker(any()) } throws IllegalStateException("boom")
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.toggleTracker(99L)
+            advanceUntilIdle()
+            assertEquals("Failed to toggle tracker", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun startMostRecentNoOpsWhenNoTrackers() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.startMostRecent()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.startTracker(any()) }
+    }
+
+    @Test
+    fun startMostRecentStartsFirstTracker() = runTest(testDispatcher) {
+        trackersFlow.value = listOf(tracker(7, "First"), tracker(8, "Second"))
+        coEvery { repository.startTracker(7L) } returns 100L
+        val vm = newViewModel()
+        vm.trackers.test {
+            awaitItem()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.startMostRecent()
+        advanceUntilIdle()
+        coVerify { repository.startTracker(7L) }
+    }
+
+    @Test
+    fun getRecordsForTrackerCachesByTrackerId() {
+        every { repository.getRecordsForTracker(any()) } returns flowOf(emptyList())
+        val vm = newViewModel()
+        val first = vm.getRecordsForTracker(1L)
+        val second = vm.getRecordsForTracker(1L)
+        val third = vm.getRecordsForTracker(2L)
+        assertSame(first, second)
+        assert(first !== third)
+    }
+
+    @Test
+    fun toggleSelectionAddsThenRemovesId() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.selectedIds.test {
+            assertEquals(emptySet<Long>(), awaitItem())
+            vm.toggleSelection(1L)
+            assertEquals(setOf(1L), awaitItem())
+            vm.toggleSelection(2L)
+            assertEquals(setOf(1L, 2L), awaitItem())
+            vm.toggleSelection(1L)
+            assertEquals(setOf(2L), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun clearSelectionEmptiesSet() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.toggleSelection(1L)
+        vm.toggleSelection(2L)
+        vm.clearSelection()
+        assertEquals(emptySet<Long>(), vm.selectedIds.value)
+    }
+
+    @Test
+    fun archiveSelectedForwardsIdsAndClearsSelection() = runTest(testDispatcher) {
+        coEvery { repository.archiveTrackers(match { it.toSet() == setOf(1L, 2L) }) } returns 2
+        val vm = newViewModel()
+        vm.toggleSelection(1L)
+        vm.toggleSelection(2L)
+        vm.userMessage.test {
+            vm.archiveSelected()
+            assertEquals(emptySet<Long>(), vm.selectedIds.value)
+            advanceUntilIdle()
+            assertEquals("Archived 2 tracker(s)", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { repository.archiveTrackers(match { it.toSet() == setOf(1L, 2L) }) }
+    }
+
+    @Test
+    fun deleteSelectedForwardsIdsAndClearsSelection() = runTest(testDispatcher) {
+        coEvery { repository.deleteTrackers(match { it.toSet() == setOf(3L, 4L) }) } returns 2
+        val vm = newViewModel()
+        vm.toggleSelection(3L)
+        vm.toggleSelection(4L)
+        vm.userMessage.test {
+            vm.deleteSelected()
+            assertEquals(emptySet<Long>(), vm.selectedIds.value)
+            advanceUntilIdle()
+            assertEquals("Deleted 2 tracker(s)", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { repository.deleteTrackers(match { it.toSet() == setOf(3L, 4L) }) }
+    }
+
+    @Test
+    fun archiveSelectedNoOpsWhenSelectionEmpty() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.archiveSelected()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.archiveTrackers(any()) }
+    }
+
+    @Test
+    fun deleteSelectedNoOpsWhenSelectionEmpty() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.deleteSelected()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.deleteTrackers(any()) }
+    }
+
+    @Test
+    fun archiveSelectedFailureSurfacesSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.archiveTrackers(any()) } throws IllegalStateException("boom")
+        val vm = newViewModel()
+        vm.toggleSelection(1L)
+        vm.userMessage.test {
+            vm.archiveSelected()
+            advanceUntilIdle()
+            assertEquals("Failed to archive selection", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+}

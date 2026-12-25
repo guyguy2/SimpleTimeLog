@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <include domain="database" path="deltatime_database" />
-    <include domain="database" path="deltatime_database-shm" />
-    <include domain="database" path="deltatime_database-wal" />
+    <include domain="database" path="simpletimelog_database" />
+    <include domain="database" path="simpletimelog_database-shm" />
+    <include domain="database" path="simpletimelog_database-wal" />
     <include domain="file" path="datastore/settings.preferences_pb" />
 </full-backup-content>
