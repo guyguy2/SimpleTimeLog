@@ -1,0 +1,7 @@
+- Initial release of Simple Time Log (1.0.0)
+- Log start/stop durations (spans) and one-tap quick timestamps without a ticking stopwatch
+- Switch between Cards, Focus, and Swipe tracker views
+- Search, filter, edit, and manually add entries in the chronological timeline
+- Track daily totals, min/median/max durations, streaks, and activity charts in Insights
+- Export and import offline JSON backups and CSV files
+- Start, stop, or stamp trackers from the home-screen widget

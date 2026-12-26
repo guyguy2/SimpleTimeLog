@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy - Simple Time Log</title>
+  <meta name="description" content="Privacy Policy for the Simple Time Log Android app by HappyPuppyApps.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8f9ff;
+      --card: #ffffff;
+      --text: #181b24;
+      --muted: #434756;
+      --border: #d7dcf0;
+      --accent: #2b49b8;
+      --badge-bg: #dde3ff;
+      --badge-text: #001453;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11131c;
+        --card: #191c27;
+        --text: #e3e6f0;
+        --muted: #c4c6d6;
+        --border: #2f3343;
+        --accent: #b8c4ff;
+        --badge-bg: #1b3593;
+        --badge-text: #dde3ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px 28px;
+    }
+    .badge {
+      display: inline-block;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+      font-weight: 700;
+      font-size: 0.85rem;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.9rem;
+      line-height: 1.25;
+    }
+    .meta {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    h2 {
+      margin: 28px 0 8px;
+      font-size: 1.2rem;
+      line-height: 1.35;
+    }
+    p, li {
+      font-size: 1rem;
+    }
+    ul {
+      padding-left: 22px;
+    }
+    a {
+      color: var(--accent);
+      word-break: break-word;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 24px 0;
+    }
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="badge">HappyPuppyApps &middot; 100% Offline Android App</div>
+    <h1>Simple Time Log - Privacy Policy</h1>
+    <p class="meta">
+      <strong>Package:</strong> <code>com.happypuppy.simpletimelog</code><br>
+      <strong>Effective date:</strong> 2026-12-26 &middot; <strong>Last updated:</strong> 2026-12-26
+    </p>
+
+    <hr>
+
+    <h2>Summary</h2>
+    <p>
+      <strong>Simple Time Log does not collect, transmit, or share any personal data.</strong>
+      The app works 100% offline, requests no internet permission, contains zero advertisements,
+      zero accounts, and zero analytics or tracking SDKs.
+    </p>
+
+    <h2>Data We Collect</h2>
+    <p><strong>None.</strong> Simple Time Log does not collect:</p>
+    <ul>
+      <li>Personal information (name, email, phone number, or address)</li>
+      <li>Device or advertising identifiers (Advertising ID, IMEI, MAC address, or IP address)</li>
+      <li>Trackers, timestamps, durations, notes, or usage telemetry</li>
+      <li>Crash reports or diagnostics</li>
+      <li>Location, contacts, camera, microphone, or calendar data</li>
+    </ul>
+
+    <h2>Data We Share</h2>
+    <p><strong>None.</strong> Because we collect nothing and have no network access, we never share any data with third parties.</p>
+
+    <h2>Data Stored Locally on Your Device</h2>
+    <p>All app data stays on your device in private app storage:</p>
+    <ul>
+      <li><strong>Room database:</strong> your trackers (names, modes, colors, sort order, archive state) and logged timestamp records with optional notes.</li>
+      <li><strong>DataStore preferences:</strong> theme mode, Material You dynamic color, default view mode, sort order, time format, and haptic feedback preference.</li>
+    </ul>
+    <p>
+      If you enable Android system backup or device-to-device transfer on your device, Android may
+      back up your local database and preferences under your own Google account backup settings.
+      Simple Time Log itself never accesses the network. You can export or import your own JSON
+      backups or CSV spreadsheets via Android&rsquo;s system file picker, or erase all local data
+      at any time by clearing app storage in Android Settings or uninstalling the app.
+    </p>
+
+    <h2>Permissions</h2>
+    <p>
+      Simple Time Log requests <strong>no special Android permissions</strong> and does
+      <strong>not</strong> declare <code>INTERNET</code> or any sensitive device permission.
+    </p>
+
+    <h2>Third-Party Libraries</h2>
+    <p>
+      Simple Time Log is built exclusively with offline open-source Android libraries
+      (Jetpack Compose, Material 3, Room, Hilt, DataStore, Glance, Navigation Compose,
+      Core SplashScreen, and Kotlin Coroutines). None of these components make network requests
+      or collect user data.
+    </p>
+
+    <h2>Changes to This Policy</h2>
+    <p>
+      If a future version of Simple Time Log changes how data is handled, we will update this
+      Privacy Policy before releasing that update and reflect the new date at the top of this page.
+    </p>
+
+    <h2>Contact</h2>
+    <p>
+      Questions about this Privacy Policy? Please open an issue on GitHub at
+      <a href="https://github.com/guyguy2/SimpleTimeLog/issues">https://github.com/guyguy2/SimpleTimeLog/issues</a>
+      or reach out via the developer contact listed on the Google Play Store page for Simple Time Log.
+    </p>
+
+    <footer>
+      Published by <strong>HappyPuppyApps</strong> &middot;
+      <a href="https://github.com/guyguy2/SimpleTimeLog">Source code on GitHub</a>
+    </footer>
+  </main>
+</body>
+</html>

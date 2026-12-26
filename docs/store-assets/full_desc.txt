@@ -1,0 +1,20 @@
+Simple Time Log helps you log start-to-end durations and quick one-tap timestamps for recurring activities without the distraction of a live ticking stopwatch.
+
+Whether you want to record commute times, wait times, workouts, study sessions, or single-tap moments like water, medication, or daily check-ins, Simple Time Log keeps everything fast, calm, and completely private on your device.
+
+KEY FEATURES
+- Start / Stop Spans: Tap once to mark a start time and tap again to log the end time and elapsed duration, with no distracting ticking timer on screen.
+- Quick One-Tap Stamps: Record discrete moments instantly with a single tap for habits, check-ins, or recurring events.
+- Three Tracker Views: Switch anytime between Cards (with inline stats and manual ordering), Focus (a distraction-free single-tracker pager), and Swipe (fast directional gestures with Stop All).
+- Chronological Timeline & Full Editing: Filter logs by tracker, date range, or search notes; edit start/end times and notes on any record, or log past entries manually.
+- Insights & Activity Charts: Review daily and all-time totals, average/shortest/median/longest durations, active streaks, and an activity bar chart across 7D, 30D, All, or Custom date ranges.
+- Archive with Undo: Keep your active list tidy by archiving unused trackers with instant undo and restoring them anytime from Settings.
+- Offline JSON & CSV Portability: Export and import full JSON backups or spreadsheet-ready CSV files using Android's system file picker with zero extra permissions.
+- Home-Screen Widget: Start, stop, or stamp your top trackers directly from a Material You home-screen widget.
+- Clean Material 3 Design: Light, Dark, and System themes with optional Material You dynamic color, 12-hour or 24-hour time formatting, haptic feedback toggle, large-font scaling, and adaptive layouts for phones and tablets.
+
+100% OFFLINE & AD-FREE
+Zero ads, zero accounts, zero tracking, and zero internet permission required. Everything stays privately on your device.
+
+Source code & feedback:
+https://github.com/guyguy2/SimpleTimeLog
