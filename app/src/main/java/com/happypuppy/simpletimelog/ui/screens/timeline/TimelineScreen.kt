@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -459,7 +461,12 @@ private fun FilterChipRow(
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
-                                    .background(dot, CircleShape),
+                                    .background(dot, CircleShape)
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape,
+                                    ),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
@@ -539,6 +546,7 @@ private fun TimelineEventRow(
     val spineWidthPx = with(density) { SPINE_WIDTH.toPx() }
     val nodeCircleRadiusPx = with(density) { NODE_SIZE_CIRCLE.toPx() / 2 }
     val nodeSquareHalfPx = with(density) { NODE_SIZE_SQUARE.toPx() / 2 }
+    val nodeStrokePx = with(density) { 1.dp.toPx() }
 
     Box(
         modifier = Modifier
@@ -551,16 +559,31 @@ private fun TimelineEventRow(
                 )
                 val centerY = size.height / 2
                 if (isCompleted && !event.record.isInstant) {
+                    val topLeft = Offset(spineXPx - nodeSquareHalfPx, centerY - nodeSquareHalfPx)
+                    val nodeSize = Size(nodeSquareHalfPx * 2, nodeSquareHalfPx * 2)
                     drawRect(
                         color = nodeColor,
-                        topLeft = Offset(spineXPx - nodeSquareHalfPx, centerY - nodeSquareHalfPx),
-                        size = Size(nodeSquareHalfPx * 2, nodeSquareHalfPx * 2),
+                        topLeft = topLeft,
+                        size = nodeSize,
+                    )
+                    drawRect(
+                        color = spineColor,
+                        topLeft = topLeft,
+                        size = nodeSize,
+                        style = Stroke(width = nodeStrokePx),
                     )
                 } else {
+                    val center = Offset(spineXPx, centerY)
                     drawCircle(
                         color = nodeColor,
                         radius = nodeCircleRadiusPx,
-                        center = Offset(spineXPx, centerY),
+                        center = center,
+                    )
+                    drawCircle(
+                        color = spineColor,
+                        radius = nodeCircleRadiusPx,
+                        center = center,
+                        style = Stroke(width = nodeStrokePx),
                     )
                 }
             }

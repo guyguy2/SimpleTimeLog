@@ -138,7 +138,7 @@ fun ArchivedTrackersScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Unarchive,
-                                        contentDescription = stringResource(R.string.action_restore),
+                                        contentDescription = stringResource(R.string.cd_restore_tracker, tracker.name),
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
@@ -151,7 +151,7 @@ fun ArchivedTrackersScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Delete,
-                                        contentDescription = stringResource(R.string.action_delete),
+                                        contentDescription = stringResource(R.string.cd_delete_tracker, tracker.name),
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                 }

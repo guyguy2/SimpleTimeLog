@@ -167,12 +167,15 @@ dependencies {
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.turbine)
     androidTestImplementation(libs.hilt.android.testing)
+    androidTestImplementation(libs.room.testing)
     kspAndroidTest(libs.hilt.compiler)
 
     constraints {
         implementation(libs.androidx.concurrent.futures)
         implementation(libs.androidx.concurrent.futures.ktx)
         implementation(libs.androidx.fragment)
+        implementation(libs.kotlinx.serialization.bom)
+        implementation(libs.kotlinx.serialization.core)
     }
 
     // Debugging

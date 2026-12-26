@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class TypographyGuardTest {
 
@@ -53,5 +54,46 @@ class TypographyGuardTest {
         }
 
         assertEquals("tnum", t.bodyMedium.tabular().fontFeatureSettings)
+    }
+
+    @Test
+    fun uiSourcesContainNoHardcodedSpColorHexOrRawUiTextLiterals() {
+        val uiRoot = listOf(
+            File("src/main/java/com/happypuppy/simpletimelog/ui"),
+            File("app/src/main/java/com/happypuppy/simpletimelog/ui"),
+        ).firstOrNull { it.isDirectory }
+            ?: error("Could not locate ui source dir from ${File(".").absolutePath}")
+
+        val spRegex = Regex("""\b\d+(\.\d+)?\.sp\b""")
+        val colorHexRegex = Regex("""\bColor\(0x[0-9A-Fa-f]+""")
+        val rawTextRegex = Regex("""\bText\(\s*(?:text\s*=\s*)?"""")
+
+        val violations = mutableListOf<String>()
+        uiRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filterNot { file ->
+                val normalized = file.path.replace(File.separatorChar, '/')
+                normalized.contains("/ui/theme/")
+            }
+            .forEach { file ->
+                file.readLines(Charsets.UTF_8).forEachIndexed { idx, line ->
+                    val lineNum = idx + 1
+                    val code = line.substringBefore("//")
+                    if (spRegex.containsMatchIn(code)) {
+                        violations.add("${file.name}:$lineNum hardcoded .sp literal")
+                    }
+                    if (colorHexRegex.containsMatchIn(code)) {
+                        violations.add("${file.name}:$lineNum hardcoded Color(0x...) literal")
+                    }
+                    if (rawTextRegex.containsMatchIn(code)) {
+                        violations.add("${file.name}:$lineNum hardcoded Text(\"...\") literal")
+                    }
+                }
+            }
+
+        assertTrue(
+            "UI source guard violations found:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
     }
 }

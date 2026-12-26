@@ -3,11 +3,14 @@ package com.happypuppy.simpletimelog.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import com.happypuppy.simpletimelog.ui.screens.cards.TRACKER_COLOR_OPTIONS
 import com.happypuppy.simpletimelog.ui.screens.cards.colorChipCheckTint
 import com.happypuppy.simpletimelog.ui.util.contrastTintFor
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ThemeContrastTest {
 
@@ -35,8 +38,12 @@ class ThemeContrastTest {
             "onSurfaceVariant / surfaceContainerLow" to (scheme.onSurfaceVariant to scheme.surfaceContainerLow),
             "onSurface / surfaceContainerHigh" to (scheme.onSurface to scheme.surfaceContainerHigh),
             "onSurfaceVariant / surfaceContainerHigh" to (scheme.onSurfaceVariant to scheme.surfaceContainerHigh),
+            "onSurfaceVariant / surfaceContainer" to (scheme.onSurfaceVariant to scheme.surfaceContainer),
             "onSurfaceVariant / surfaceVariant" to (scheme.onSurfaceVariant to scheme.surfaceVariant),
             "primary / surface" to (scheme.primary to scheme.surface),
+            "primary / surfaceContainerLow" to (scheme.primary to scheme.surfaceContainerLow),
+            "primary / secondaryContainer" to (scheme.primary to scheme.secondaryContainer),
+            "error / surfaceContainerLow" to (scheme.error to scheme.surfaceContainerLow),
         )
         pairs.forEach { (label, colors) ->
             val ratio = contrastRatio(colors.first, colors.second)
@@ -100,5 +107,47 @@ class ThemeContrastTest {
                 ratio >= 4.5,
             )
         }
+    }
+
+    @Test
+    fun splashColorsMatchLightAndDarkThemeSurfaces() {
+        fun locateResFile(relative: String): File = listOf(
+            File("src/main/res/$relative"),
+            File("app/src/main/res/$relative"),
+        ).firstOrNull { it.exists() }
+            ?: error("Could not locate $relative from ${File(".").absolutePath}")
+
+        fun extractColorHex(file: File, colorName: String): String {
+            val regex = Regex("""<color\s+name="$colorName">\s*(#[0-9A-Fa-f]{6,8})\s*</color>""")
+            return regex.find(file.readText(Charsets.UTF_8))?.groupValues?.get(1)?.uppercase()
+                ?: error("Missing color $colorName in ${file.path}")
+        }
+
+        fun Color.toHexRgb(): String = String.format("#%06X", toArgb() and 0xFFFFFF)
+
+        val lightColorsXml = locateResFile("values/colors.xml")
+        val darkColorsXml = locateResFile("values-night/colors.xml")
+
+        assertEquals(
+            LightColorScheme.surface.toHexRgb(),
+            extractColorHex(lightColorsXml, "splash_background"),
+        )
+        assertEquals(
+            DarkColorScheme.surface.toHexRgb(),
+            extractColorHex(darkColorsXml, "splash_background"),
+        )
+
+        val iconBgHex = extractColorHex(lightColorsXml, "splash_icon_background")
+        val rgb = iconBgHex.removePrefix("#").toLong(16)
+        val iconBg = Color(
+            red = ((rgb shr 16) and 0xFF).toInt(),
+            green = ((rgb shr 8) and 0xFF).toInt(),
+            blue = (rgb and 0xFF).toInt(),
+        )
+        val iconContrast = contrastRatio(Color.White, iconBg)
+        assertTrue(
+            "splash_icon_background $iconBgHex contrast against white was %.2f (< 4.5:1)".format(iconContrast),
+            iconContrast >= 4.5,
+        )
     }
 }

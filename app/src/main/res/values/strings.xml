@@ -16,17 +16,19 @@
     <string name="cd_add_tracker">Add tracker</string>
     <string name="cd_quick_start">Quick start</string>
     <string name="cd_stop_all_running">Stop all running trackers (%1$d)</string>
-    <string name="cd_tracker_options">Tracker options</string>
-    <string name="cd_move_up">Move tracker up</string>
-    <string name="cd_move_down">Move tracker down</string>
+    <string name="cd_tracker_options">Options for %1$s</string>
+    <string name="cd_move_up">Move %1$s up</string>
+    <string name="cd_move_down">Move %1$s down</string>
     <string name="cd_exit_selection">Exit selection</string>
     <string name="cd_archive_selected">Archive selected</string>
     <string name="cd_delete_selected">Delete selected</string>
-    <string name="cd_start_tracker">Start tracker</string>
-    <string name="cd_stop_tracker">Stop tracker</string>
-    <string name="cd_stamp_tracker">Log timestamp</string>
-    <string name="cd_delete_record">Delete record</string>
-    <string name="cd_edit_record">Edit record</string>
+    <string name="cd_start_tracker">Start %1$s</string>
+    <string name="cd_stop_tracker">Stop %1$s</string>
+    <string name="cd_stamp_tracker">Stamp %1$s</string>
+    <string name="cd_restore_tracker">Restore %1$s</string>
+    <string name="cd_delete_tracker">Delete %1$s</string>
+    <string name="cd_delete_record">Delete record from %1$s</string>
+    <string name="cd_edit_record">Edit record from %1$s</string>
     <string name="cd_add_manual_record">Log manual entry</string>
     <string name="cd_color_selected">%1$s, selected</string>
 
@@ -80,6 +82,8 @@
     <string name="state_expanded">Expanded</string>
     <string name="state_collapsed">Collapsed</string>
     <string name="card_long_click_label">Select tracker</string>
+    <string name="card_select_label">Select %1$s</string>
+    <string name="card_deselect_label">Deselect %1$s</string>
     <string name="card_footer_total_separator">" total &#183; "</string>
     <string name="card_footer_today_suffix">" today"</string>
     <string name="card_footer_summary_cd">%1$d total, %2$d today</string>

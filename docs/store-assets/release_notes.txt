@@ -1,4 +1,4 @@
-- Improved accessibility across cards, multi-select, sort menu, and swipe actions
-- Made the tracker options sheet scrollable on compact and large-font screens
-- Made the home-screen widget responsive and scrollable so rows never clip
-- Hardened backup export/import across rotation and improved snackbar responsiveness
+- Improved Insights layout at large font scales so summary cards and activity bars stack cleanly without truncation
+- Added subtle borders on activity bars and timeline nodes for clearer visual contrast in light and dark themes
+- Improved TalkBack ergonomics with named row actions and a single clean focus stop per tracker card and history row
+- Reduced app size with tighter R8 optimization and expanded automated accessibility and migration verification

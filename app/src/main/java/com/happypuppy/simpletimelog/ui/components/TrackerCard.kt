@@ -120,6 +120,13 @@ fun TrackerCard(
     )
     val effectiveElevation = if (reducedMotion) targetElevation else elevation
     val longClickLabel = stringResource(R.string.card_long_click_label)
+    val clickLabel = when {
+        selectionMode && isSelected -> stringResource(R.string.card_deselect_label, tracker.name)
+        selectionMode -> stringResource(R.string.card_select_label, tracker.name)
+        tracker.mode == TrackerMode.INSTANT -> stringResource(R.string.cd_stamp_tracker, tracker.name)
+        tracker.state is TrackerState.Running -> stringResource(R.string.cd_stop_tracker, tracker.name)
+        else -> stringResource(R.string.cd_start_tracker, tracker.name)
+    }
 
     // One-shot soft highlight when a Quick Log is created or assigned/moved onto this card.
     val highlightProgress = remember(tracker.id) { Animatable(0f) }
@@ -178,6 +185,7 @@ fun TrackerCard(
                 }
                 .combinedClickable(
                     onClick = onClick,
+                    onClickLabel = clickLabel,
                     onLongClick = onLongClick,
                     onLongClickLabel = longClickLabel,
                 )
@@ -252,7 +260,7 @@ fun TrackerCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.cd_tracker_options),
+                            contentDescription = stringResource(R.string.cd_tracker_options, tracker.name),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -402,7 +410,7 @@ fun TrackerCard(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowUpward,
-                                        contentDescription = stringResource(R.string.cd_move_up),
+                                        contentDescription = stringResource(R.string.cd_move_up, tracker.name),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -417,7 +425,7 @@ fun TrackerCard(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowDownward,
-                                        contentDescription = stringResource(R.string.cd_move_down),
+                                        contentDescription = stringResource(R.string.cd_move_down, tracker.name),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -595,15 +603,12 @@ private fun ToggleActionButton(
         isRunning -> 1
         else -> 2
     }
-    val description = when {
-        isInstant -> stringResource(R.string.cd_stamp_tracker)
-        isRunning -> stringResource(R.string.cd_stop_tracker)
-        else -> stringResource(R.string.cd_start_tracker)
-    }
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.padding(start = AppSpacing.xs),
+        modifier = Modifier
+            .padding(start = AppSpacing.xs)
+            .clearAndSetSemantics {},
     ) {
         if (!reducedMotion && burstEpoch > 0) {
             Canvas(modifier = Modifier.size(AppSpacing.minTouchTarget)) {
@@ -654,7 +659,7 @@ private fun ToggleActionButton(
                 }
                 Icon(
                     imageVector = icon,
-                    contentDescription = description,
+                    contentDescription = null,
                 )
             }
         }

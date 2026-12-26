@@ -239,6 +239,13 @@ fun SimpleTimeLogApp(
         }
     }
 
+    LaunchedEffect(currentDestination) {
+        val current = snackbarHostState.currentSnackbarData
+        if (current != null && current.visuals.actionLabel == null) {
+            current.dismiss()
+        }
+    }
+
     LaunchedEffect(viewModel, resources) {
         viewModel.snackbarFeedback.collectLatest { feedback ->
             val actionLabel = feedback.resolvedActionLabel?.asString(resources)

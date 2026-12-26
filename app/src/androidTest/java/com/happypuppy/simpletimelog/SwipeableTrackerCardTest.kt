@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -209,5 +210,32 @@ class SwipeableTrackerCardTest {
 
         assertEquals(0, historyCount)
         assertEquals(0, archiveCount)
+    }
+
+    @Test
+    fun trackerCard_exposesNamedOnClickLabelWithoutDuplicateToggleSemantics() {
+        composeTestRule.setContent {
+            SimpleTimeLogTheme {
+                TrackerCard(
+                    tracker = sampleTracker,
+                    use24Hour = true,
+                    onClick = {},
+                    onLongClick = {},
+                    onOpenOptions = {},
+                )
+            }
+        }
+
+        val cardNode = composeTestRule
+            .onNode(hasClickAction() and hasText("Commute Swipe Test"))
+            .fetchSemanticsNode()
+        val clickAction = cardNode.config.getOrNull(SemanticsActions.OnClick)
+        assertEquals("Start Commute Swipe Test", clickAction?.label)
+
+        // Inner circular toggle button is cleared from TalkBack semantics to prevent a duplicate focus stop.
+        val duplicateToggleNodes = composeTestRule
+            .onAllNodesWithContentDescription("Start Commute Swipe Test")
+            .fetchSemanticsNodes()
+        assertEquals(0, duplicateToggleNodes.size)
     }
 }

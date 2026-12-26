@@ -167,7 +167,7 @@ class ScreenAccessibilityTest {
         val customLabel = composeRule.activity.getString(R.string.preset_custom)
         val fieldName = composeRule.activity.getString(R.string.field_name)
         val createLabel = composeRule.activity.getString(R.string.action_create)
-        val optionsCd = composeRule.activity.getString(R.string.cd_tracker_options)
+        val optionsCd = composeRule.activity.getString(R.string.cd_tracker_options, "Mgmt Audit")
         val deleteTrackerLabel = composeRule.activity.getString(R.string.mgmt_delete_tracker)
         val sortCd = composeRule.activity.getString(R.string.cd_sort_trackers)
         val sortNameLabel = composeRule.activity.getString(R.string.sort_name)
@@ -210,5 +210,83 @@ class ScreenAccessibilityTest {
         composeRule.onNode(hasText("Mgmt Audit") and hasClickAction()).assertIsSelected()
         checkAllWindows()
         composeRule.onNodeWithContentDescription(exitSelectionCd).performClick()
+    }
+
+    @Test
+    fun fabMenuManualRecordPopulatedTimelineAndExpandedInsights_passAccessibilityChecks() {
+        val addCd = composeRule.activity.getString(R.string.cd_add_tracker)
+        val presetRunLabel = composeRule.activity.getString(R.string.preset_run)
+        val customLabel = composeRule.activity.getString(R.string.preset_custom)
+        val fieldName = composeRule.activity.getString(R.string.field_name)
+        val createLabel = composeRule.activity.getString(R.string.action_create)
+        val historyLabel = composeRule.activity.getString(R.string.mgmt_view_history)
+        val addManualCd = composeRule.activity.getString(R.string.cd_add_manual_record)
+        val saveLabel = composeRule.activity.getString(R.string.action_save)
+        val timelineTab = composeRule.activity.getString(R.string.nav_tab_timeline)
+        val insightsTab = composeRule.activity.getString(R.string.nav_tab_insights)
+        val streakLabel = composeRule.activity.getString(R.string.insights_current_streak)
+        val trackersTab = composeRule.activity.getString(R.string.nav_tab_trackers)
+
+        // Expanded FabMenu passes ATF checks.
+        composeRule.onNodeWithContentDescription(addCd).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(presetRunLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        // Create a tracker via Custom dialog.
+        composeRule.onNodeWithText(customLabel).performClick()
+        composeRule.onNodeWithText(fieldName).performTextInput("Deep Work")
+        composeRule.onNodeWithText(createLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Deep Work").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Open management sheet -> View history -> Log manual entry -> RecordEditorDialog.
+        val optionsCd = composeRule.activity.getString(R.string.cd_tracker_options, "Deep Work")
+        composeRule.onNodeWithContentDescription(optionsCd).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(historyLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(historyLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithContentDescription(addManualCd).fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        composeRule.onNodeWithContentDescription(addManualCd).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(saveLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        // Save manual record and dismiss history sheet.
+        composeRule.onNodeWithText(saveLabel).performClick()
+        composeRule.waitForIdle()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        // Verify populated TimelineScreen passes ATF checks.
+        composeRule.onNodeWithText(timelineTab).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Deep Work").fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        // Verify InsightsScreen with populated ActivityBarChart and expanded ExpandableTrackerRow passes ATF checks.
+        composeRule.onNodeWithText(insightsTab).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Deep Work").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(hasText("Deep Work") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(streakLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(streakLabel).performScrollTo()
+        checkAllWindows()
+
+        composeRule.onNode(hasText(trackersTab) and hasClickAction()).performClick()
     }
 }

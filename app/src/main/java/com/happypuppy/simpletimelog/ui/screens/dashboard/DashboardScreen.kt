@@ -10,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -136,6 +138,7 @@ fun InsightsScreen(
 
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val isLargeFont = LocalDensity.current.fontScale >= 1.5f
 
     val totalRecords = remember(trackers) { trackers.sumOf { it.totalRecords } }
     val todayRecords = remember(trackers) { trackers.sumOf { it.todayRecords } }
@@ -244,81 +247,154 @@ fun InsightsScreen(
                     .fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = AppSpacing.lg,
-                    top = AppSpacing.lg,
+                    top = AppSpacing.md,
                     end = AppSpacing.lg,
                     bottom = 96.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
             ) {
                 item(key = "insights_summary_row_1") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
-                    ) {
-                        SummaryCard(
-                            title = stringResource(R.string.insights_today),
-                            subtitle = stringResource(R.string.insights_records_subtitle),
-                            icon = Icons.Rounded.CalendarToday,
-                            modifier = Modifier.weight(1f),
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
                         ) {
-                            AnimatedCounter(
-                                value = todayRecords,
-                                style = MaterialTheme.typography.titleLarge.tabular(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            SummaryCard(
+                                title = stringResource(R.string.insights_today),
+                                subtitle = stringResource(R.string.insights_records_subtitle),
+                                icon = Icons.Rounded.CalendarToday,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                AnimatedCounter(
+                                    value = todayRecords,
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            SummaryCard(
+                                title = stringResource(R.string.insights_all_time),
+                                subtitle = stringResource(R.string.insights_total_subtitle),
+                                icon = Icons.Rounded.AllInclusive,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                AnimatedCounter(
+                                    value = totalRecords,
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        SummaryCard(
-                            title = stringResource(R.string.insights_all_time),
-                            subtitle = stringResource(R.string.insights_total_subtitle),
-                            icon = Icons.Rounded.AllInclusive,
-                            modifier = Modifier.weight(1f),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
                         ) {
-                            AnimatedCounter(
-                                value = totalRecords,
-                                style = MaterialTheme.typography.titleLarge.tabular(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            SummaryCard(
+                                title = stringResource(R.string.insights_today),
+                                subtitle = stringResource(R.string.insights_records_subtitle),
+                                icon = Icons.Rounded.CalendarToday,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                AnimatedCounter(
+                                    value = todayRecords,
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            SummaryCard(
+                                title = stringResource(R.string.insights_all_time),
+                                subtitle = stringResource(R.string.insights_total_subtitle),
+                                icon = Icons.Rounded.AllInclusive,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                AnimatedCounter(
+                                    value = totalRecords,
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
 
                 item(key = "insights_summary_row_2") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
-                    ) {
-                        SummaryCard(
-                            title = stringResource(R.string.insights_average),
-                            subtitle = stringResource(R.string.insights_across_trackers),
-                            icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                            modifier = Modifier.weight(1f),
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
                         ) {
-                            Text(
-                                text = overallAverage?.let { formatDuration(it) }
-                                    ?: stringResource(R.string.insights_no_value),
-                                style = MaterialTheme.typography.titleLarge.tabular(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            SummaryCard(
+                                title = stringResource(R.string.insights_average),
+                                subtitle = stringResource(R.string.insights_across_trackers),
+                                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = overallAverage?.let { formatDuration(it) }
+                                        ?: stringResource(R.string.insights_no_value),
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            SummaryCard(
+                                title = stringResource(R.string.insights_streak),
+                                subtitle = pluralStringResource(
+                                    R.plurals.insights_streak_days,
+                                    overallStreak,
+                                    overallStreak,
+                                ),
+                                icon = Icons.Rounded.LocalFireDepartment,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                AnimatedCounter(
+                                    value = overallStreak,
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        SummaryCard(
-                            title = stringResource(R.string.insights_streak),
-                            subtitle = pluralStringResource(
-                                R.plurals.insights_streak_days,
-                                overallStreak,
-                                overallStreak,
-                            ),
-                            icon = Icons.Rounded.LocalFireDepartment,
-                            modifier = Modifier.weight(1f),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
                         ) {
-                            AnimatedCounter(
-                                value = overallStreak,
-                                style = MaterialTheme.typography.titleLarge.tabular(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            SummaryCard(
+                                title = stringResource(R.string.insights_average),
+                                subtitle = stringResource(R.string.insights_across_trackers),
+                                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = overallAverage?.let { formatDuration(it) }
+                                        ?: stringResource(R.string.insights_no_value),
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            SummaryCard(
+                                title = stringResource(R.string.insights_streak),
+                                subtitle = pluralStringResource(
+                                    R.plurals.insights_streak_days,
+                                    overallStreak,
+                                    overallStreak,
+                                ),
+                                icon = Icons.Rounded.LocalFireDepartment,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                AnimatedCounter(
+                                    value = overallStreak,
+                                    style = MaterialTheme.typography.titleLarge.tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -491,7 +567,7 @@ fun SummaryCard(
         border = darkModeCardBorder(),
     ) {
         Column(
-            modifier = Modifier.padding(AppSpacing.lg),
+            modifier = Modifier.padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
         ) {
             Row(
@@ -529,9 +605,11 @@ fun ActivityBarChart(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val density = LocalDensity.current
+    val isLargeFont = density.fontScale >= 1.5f
     val textMeasurer = rememberTextMeasurer()
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
+    val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
     val countStyle = MaterialTheme.typography.labelSmall.tabular()
     val countFor: (Tracker) -> Int = { t -> rangedCounts?.get(t.id) ?: t.totalRecords }
     val maxRecords = remember(trackers, rangedCounts) {
@@ -584,42 +662,36 @@ fun ActivityBarChart(
                         maxOf(24.dp, measuredText.size.height.toDp() + 6.dp)
                     }
                     val barRowCd = stringResource(R.string.insights_bar_row_cd, tracker.name, rowCount)
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = barRowCd
-                            },
-                    ) {
-                        Text(
-                            text = buildString {
-                                if (tracker.emoji != null) append(tracker.emoji).append(' ')
-                                append(tracker.name)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(104.dp),
-                        )
-
-                        Spacer(modifier = Modifier.width(AppSpacing.sm))
-
+                    val labelText = buildString {
+                        if (tracker.emoji != null) append(tracker.emoji).append(' ')
+                        append(tracker.name)
+                    }
+                    val barCanvas: @Composable (Modifier) -> Unit = { boxModifier ->
                         Box(
-                            modifier = Modifier
-                                .weight(1f)
+                            modifier = boxModifier
                                 .heightIn(min = barHeight)
                                 .height(barHeight),
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val barWidth = size.width * animatedFraction
+                                val barWidth = (size.width * animatedFraction).coerceAtLeast(4f)
+                                val corner = CornerRadius(4.dp.toPx())
                                 drawRoundRect(
                                     color = barColor,
                                     topLeft = Offset.Zero,
-                                    size = Size(barWidth.coerceAtLeast(4f), size.height),
-                                    cornerRadius = CornerRadius(4.dp.toPx()),
+                                    size = Size(barWidth, size.height),
+                                    cornerRadius = corner,
+                                )
+                                val strokePx = 1.dp.toPx()
+                                val halfStroke = strokePx / 2f
+                                drawRoundRect(
+                                    color = outlineVariantColor,
+                                    topLeft = Offset(halfStroke, halfStroke),
+                                    size = Size(
+                                        (barWidth - strokePx).coerceAtLeast(1f),
+                                        (size.height - strokePx).coerceAtLeast(1f),
+                                    ),
+                                    cornerRadius = corner,
+                                    style = Stroke(width = strokePx),
                                 )
 
                                 val padPx = 6.dp.toPx()
@@ -644,6 +716,49 @@ fun ActivityBarChart(
                             }
                         }
                     }
+
+                    if (isLargeFont) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = barRowCd
+                                },
+                        ) {
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            barCanvas(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = barRowCd
+                                },
+                        ) {
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(104.dp),
+                            )
+
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+
+                            barCanvas(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
@@ -661,6 +776,7 @@ private fun ExpandableTrackerRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val isLargeFont = LocalDensity.current.fontScale >= 1.5f
     val isRunning = tracker.state is TrackerState.Running
     val isInstant = tracker.mode == TrackerMode.INSTANT
     val expandStateDesc = stringResource(
@@ -714,6 +830,11 @@ private fun ExpandableTrackerRow(
                         .size(10.dp)
                         .background(
                             color = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary,
+                            shape = CircleShape,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
                             shape = CircleShape,
                         ),
                 )
@@ -831,6 +952,7 @@ private fun ExpandableTrackerRow(
                                     isRunning -> R.string.cd_stop_tracker
                                     else -> R.string.cd_start_tracker
                                 },
+                                tracker.name,
                             ),
                             tint = when {
                                 isRunning -> MaterialTheme.colorScheme.error

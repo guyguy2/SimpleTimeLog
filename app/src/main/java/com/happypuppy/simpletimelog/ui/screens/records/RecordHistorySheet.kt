@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -229,7 +228,11 @@ private fun RecordRow(
     }
 
     ListItem(
-        modifier = Modifier.clickable(role = Role.Button, onClick = onEdit),
+        modifier = Modifier.clickable(
+            role = Role.Button,
+            onClickLabel = stringResource(R.string.cd_edit_record, startFormatted),
+            onClick = onEdit,
+        ),
         headlineContent = {
             when {
                 record.isRunning -> {
@@ -306,37 +309,24 @@ private fun RecordRow(
                 }
             }
         },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        trailingContent = if (!record.isRunning) {
+            {
                 IconButton(
-                    onClick = onEdit,
+                    onClick = onDelete,
                     modifier = Modifier.defaultMinSize(
                         minWidth = AppSpacing.minTouchTarget,
                         minHeight = AppSpacing.minTouchTarget,
                     ),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.cd_edit_record),
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = stringResource(R.string.cd_delete_record, startFormatted),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (!record.isRunning) {
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = AppSpacing.minTouchTarget,
-                            minHeight = AppSpacing.minTouchTarget,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = stringResource(R.string.cd_delete_record),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
             }
+        } else {
+            null
         },
     )
 }
