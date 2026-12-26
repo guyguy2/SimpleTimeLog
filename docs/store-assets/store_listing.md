@@ -22,7 +22,7 @@ See `short_desc.txt`.
 ### Full description
 See `full_desc.txt`.
 
-### Release notes for `1.0.0 (1)`
+### Release notes for `1.1.0 (2)`
 See `release_notes.txt`.
 
 ---
