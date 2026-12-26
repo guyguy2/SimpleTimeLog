@@ -1,5 +1,3 @@
-- Quick Start: tap once to start measuring right away, then name or move it to an existing tracker later
-- Clearer Cards: shows your last elapsed duration prominently with start-to-end timestamps underneath
-- Optional offline chime sound effects in Settings (off by default, respects Silent/Vibrate)
-- Smoother animations for start, stop, stamp, and quick-log assignment (respects Reduced Motion)
-- Simplified Cards-only view plus accessibility and reliability fixes
+- Swipe right on any tracker card to jump straight into its record history
+- Swipe left on any tracker card to archive it with instant Undo
+- Full TalkBack custom action parity and automatic disable during multi-select

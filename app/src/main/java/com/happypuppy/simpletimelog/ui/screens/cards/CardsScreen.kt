@@ -85,7 +85,9 @@ import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
 import com.happypuppy.simpletimelog.domain.model.TrackerState
+import com.happypuppy.simpletimelog.ui.components.SwipeableTrackerCard
 import com.happypuppy.simpletimelog.ui.components.TrackerCard
+import com.happypuppy.simpletimelog.ui.screens.records.RecordHistorySheet
 import com.happypuppy.simpletimelog.ui.shared.AppConfirmationDialog
 import com.happypuppy.simpletimelog.ui.shared.AppEmptyState
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
@@ -113,6 +115,7 @@ fun TrackersScreen(
 
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var selectedTrackerId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var historyTrackerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
     var showStopAllDialog by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -139,6 +142,12 @@ fun TrackersScreen(
     LaunchedEffect(hasLoadedTrackers, trackers, selectedTrackerId) {
         if (hasLoadedTrackers && selectedTrackerId != null && trackers.none { it.id == selectedTrackerId }) {
             selectedTrackerId = null
+        }
+    }
+
+    LaunchedEffect(hasLoadedTrackers, trackers, historyTrackerId) {
+        if (hasLoadedTrackers && historyTrackerId != null && trackers.none { it.id == historyTrackerId }) {
+            historyTrackerId = null
         }
     }
 
@@ -315,7 +324,6 @@ fun TrackersScreen(
                                 val isSelected = tracker.id in selectedIds
 
                                 val cardModifier = Modifier
-                                    .animateItem()
                                     .graphicsLayer {
                                         alpha = if (isRunning) pulseAlphaState?.value ?: 1f else 1f
                                     }
@@ -331,42 +339,49 @@ fun TrackersScreen(
                                         },
                                     )
 
-                                TrackerCard(
-                                    tracker = tracker,
-                                    use24Hour = use24Hour,
-                                    isHighlighted = highlightedTrackerId == tracker.id,
-                                    onClick = {
-                                        if (selectionMode) {
-                                            if (hapticsEnabled) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                SwipeableTrackerCard(
+                                    enabled = !selectionMode,
+                                    onOpenHistory = { historyTrackerId = tracker.id },
+                                    onArchive = { viewModel.archiveTracker(tracker.id) },
+                                    modifier = Modifier.animateItem(),
+                                ) {
+                                    TrackerCard(
+                                        tracker = tracker,
+                                        use24Hour = use24Hour,
+                                        isHighlighted = highlightedTrackerId == tracker.id,
+                                        onClick = {
+                                            if (selectionMode) {
+                                                if (hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                viewModel.toggleSelection(tracker.id)
+                                            } else {
+                                                if (hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                                viewModel.toggleTracker(tracker.id)
                                             }
-                                            viewModel.toggleSelection(tracker.id)
-                                        } else {
+                                        },
+                                        onLongClick = {
                                             if (hapticsEnabled) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
-                                            viewModel.toggleTracker(tracker.id)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (hapticsEnabled) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                        viewModel.toggleSelection(tracker.id)
-                                    },
-                                    onOpenOptions = { selectedTrackerId = tracker.id },
-                                    onAssignQuickLog = if (tracker.isQuickLog && !selectionMode) {
-                                        { viewModel.openQuickLogAssign(tracker.id) }
-                                    } else {
-                                        null
-                                    },
-                                    showReorderButtons = allowReorder,
-                                    canMoveUp = index > 0,
-                                    canMoveDown = index < filteredTrackers.lastIndex,
-                                    onMoveUp = { viewModel.moveTracker(tracker.id, -1) },
-                                    onMoveDown = { viewModel.moveTracker(tracker.id, 1) },
-                                    modifier = cardModifier,
-                                )
+                                            viewModel.toggleSelection(tracker.id)
+                                        },
+                                        onOpenOptions = { selectedTrackerId = tracker.id },
+                                        onAssignQuickLog = if (tracker.isQuickLog && !selectionMode) {
+                                            { viewModel.openQuickLogAssign(tracker.id) }
+                                        } else {
+                                            null
+                                        },
+                                        showReorderButtons = allowReorder,
+                                        canMoveUp = index > 0,
+                                        canMoveDown = index < filteredTrackers.lastIndex,
+                                        onMoveUp = { viewModel.moveTracker(tracker.id, -1) },
+                                        onMoveDown = { viewModel.moveTracker(tracker.id, 1) },
+                                        modifier = cardModifier,
+                                    )
+                                }
                             }
                         }
                     }
@@ -417,6 +432,18 @@ fun TrackersScreen(
                 },
                 onDismiss = { showStopAllDialog = false },
             )
+        }
+
+        historyTrackerId?.let { trackerId ->
+            val tracker = trackers.find { it.id == trackerId }
+            if (tracker != null) {
+                RecordHistorySheet(
+                    tracker = tracker,
+                    viewModel = viewModel,
+                    use24Hour = use24Hour,
+                    onDismiss = { historyTrackerId = null },
+                )
+            }
         }
 
         selectedTrackerId?.let { trackerId ->

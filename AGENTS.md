@@ -36,7 +36,7 @@ Run Gradle under JDK 21 (`JAVA_HOME=/Users/guy/.gradle/jdks/eclipse_adoptium-21-
   - Lazy offline `SoundEffectsPlayer` (`SoundPool`, `USAGE_ASSISTANCE_SONIFICATION`, 5 bundled WAV chimes in `res/raw/`, opt-in `false` by default in Settings, respects Android Silent/Vibrate mode).
 - **Widget (`widget/`):**
   - Jetpack Glance `TimeLogWidget` + `TimeLogWidgetReceiver` + `ToggleTrackerWidgetAction` bridged via Hilt `@EntryPoint` (`WidgetEntryPoint`) and refreshed via `GlanceWidgetUpdater`.
-- **Testing:** JVM tests cover mappers, repository (including midnight boundary, quick-start/assign, and mutex/archive guards), ViewModel, stats calculator, sound-effects gating, offline JSON backup & CSV formula-safe export, `ThemeContrastTest` (WCAG AA), `StringsGuardTest`, and `TypographyGuardTest`. Instrumented tests cover Room v1->v3 `MigrationTest` and Compose ATF `ScreenAccessibilityTest`.
+- **Testing:** JVM tests cover mappers, repository (including midnight boundary, quick-start/assign, and mutex/archive guards), ViewModel, stats calculator, sound-effects gating, offline JSON backup & CSV formula-safe export, `ThemeContrastTest` (WCAG AA), `StringsGuardTest`, and `TypographyGuardTest`. Instrumented tests cover Room v1->v3 `MigrationTest`, `SwipeableTrackerCardTest`, and Compose ATF `ScreenAccessibilityTest`.
 
 ## Release & Emulator Pointer
 
