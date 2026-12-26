@@ -45,10 +45,13 @@ interface TimestampRecordDao {
             "MAX(CASE WHEN r.endTimestamp IS NOT NULL AND (t.mode = 'SPAN' OR r.deltaDurationMs > 0) THEN r.deltaDurationMs END) AS maxDeltaMs, " +
             "(SELECT r2.deltaDurationMs FROM timestamp_records r2 " +
             "    WHERE r2.trackerId = t.id AND r2.endTimestamp IS NOT NULL " +
-            "    ORDER BY r2.startTimestamp DESC LIMIT 1) AS lastDeltaMs, " +
+            "    ORDER BY r2.startTimestamp DESC, r2.id DESC LIMIT 1) AS lastDeltaMs, " +
             "(SELECT r3.startTimestamp FROM timestamp_records r3 " +
             "    WHERE r3.trackerId = t.id AND r3.endTimestamp IS NOT NULL " +
-            "    ORDER BY r3.startTimestamp DESC LIMIT 1) AS lastTimestampMs, " +
+            "    ORDER BY r3.startTimestamp DESC, r3.id DESC LIMIT 1) AS lastTimestampMs, " +
+            "(SELECT r4.endTimestamp FROM timestamp_records r4 " +
+            "    WHERE r4.trackerId = t.id AND r4.endTimestamp IS NOT NULL " +
+            "    ORDER BY r4.startTimestamp DESC, r4.id DESC LIMIT 1) AS lastEndTimestampMs, " +
             "SUM(CASE WHEN r.endTimestamp IS NOT NULL " +
             "         AND r.startTimestamp >= :todayStart " +
             "         AND r.startTimestamp < :todayEnd THEN 1 ELSE 0 END) AS todayRecords, " +
@@ -76,6 +79,9 @@ interface TimestampRecordDao {
 
     @Query("DELETE FROM timestamp_records WHERE id = :recordId")
     suspend fun deleteRecordById(recordId: Long)
+
+    @Query("UPDATE timestamp_records SET trackerId = :toTrackerId WHERE trackerId = :fromTrackerId")
+    suspend fun reassignRecords(fromTrackerId: Long, toTrackerId: Long): Int
 
     @Query("SELECT * FROM timestamp_records WHERE trackerId = :trackerId AND endTimestamp IS NOT NULL ORDER BY startTimestamp DESC LIMIT :limit")
     suspend fun getCompletedRecords(trackerId: Long, limit: Int): List<TimestampRecordEntity>

@@ -77,6 +77,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.window.core.layout.WindowSizeClass
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
 import com.happypuppy.simpletimelog.domain.model.TrackerState
+import com.happypuppy.simpletimelog.ui.screens.cards.QuickLogAssignSheet
 import com.happypuppy.simpletimelog.ui.screens.cards.TrackersScreen
 import com.happypuppy.simpletimelog.ui.screens.dashboard.InsightsScreen
 import com.happypuppy.simpletimelog.ui.screens.settings.AppAboutScreen
@@ -135,6 +136,7 @@ fun SimpleTimeLogApp() {
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
+    val assigningQuickLogTrackerId by viewModel.assigningQuickLogTrackerId.collectAsStateWithLifecycle()
     val selectionMode = selectedIds.isNotEmpty() && currentDestination == ROUTE_TRACKERS
 
     var showDeleteConfirmation by rememberSaveable { mutableStateOf(false) }
@@ -196,14 +198,22 @@ fun SimpleTimeLogApp() {
     LaunchedEffect(viewModel, resources) {
         viewModel.snackbarFeedback.collect { feedback ->
             snackbarHostState.currentSnackbarData?.dismiss()
+            val actionLabel = feedback.resolvedActionLabel?.asString(resources)
+            val onAction = feedback.resolvedOnAction
             val result = snackbarHostState.showSnackbar(
                 message = feedback.message.asString(resources),
-                actionLabel = feedback.undoLabel?.asString(resources),
-                duration = if (feedback.onUndo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                actionLabel = actionLabel,
+                duration = if (onAction != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) {
-                feedback.onUndo?.invoke()
+                onAction?.invoke()
             }
+        }
+    }
+
+    LaunchedEffect(trackers, assigningQuickLogTrackerId) {
+        if (assigningQuickLogTrackerId != null && trackers.none { it.id == assigningQuickLogTrackerId }) {
+            viewModel.dismissQuickLogAssign()
         }
     }
 
@@ -465,6 +475,27 @@ fun SimpleTimeLogApp() {
                 },
                 onDismiss = { showDeleteConfirmation = false },
             )
+        }
+
+        assigningQuickLogTrackerId?.let { trackerId ->
+            val quickLog = trackers.find { it.id == trackerId }
+            if (quickLog != null) {
+                val existingTargets = remember(trackers, trackerId) {
+                    trackers.filter { it.id != trackerId && !it.isQuickLog }
+                }
+                QuickLogAssignSheet(
+                    tracker = quickLog,
+                    existingTargets = existingTargets,
+                    use24Hour = use24Hour,
+                    onDismiss = { viewModel.dismissQuickLogAssign() },
+                    onSaveAsNew = { name, emoji, colorHex ->
+                        viewModel.promoteQuickLog(trackerId, name, emoji, colorHex)
+                    },
+                    onMoveToExisting = { targetId ->
+                        viewModel.assignQuickLogToTracker(trackerId, targetId)
+                    },
+                )
+            }
         }
     }
 }

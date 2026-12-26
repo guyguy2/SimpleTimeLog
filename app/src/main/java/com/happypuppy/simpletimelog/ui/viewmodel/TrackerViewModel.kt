@@ -16,6 +16,7 @@ import com.happypuppy.simpletimelog.domain.model.TimestampRecord
 import com.happypuppy.simpletimelog.domain.model.Tracker
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
+import com.happypuppy.simpletimelog.domain.model.TrackerState
 import com.happypuppy.simpletimelog.domain.model.TrackerViewMode
 import com.happypuppy.simpletimelog.ui.util.UiText
 import com.happypuppy.simpletimelog.widget.GlanceWidgetUpdater
@@ -41,7 +42,12 @@ data class SnackbarFeedback(
     val message: UiText,
     val undoLabel: UiText? = null,
     val onUndo: (() -> Unit)? = null,
-)
+    val actionLabel: UiText? = null,
+    val onAction: (() -> Unit)? = null,
+) {
+    val resolvedActionLabel: UiText? get() = actionLabel ?: undoLabel
+    val resolvedOnAction: (() -> Unit)? get() = onAction ?: onUndo
+}
 
 @HiltViewModel
 class TrackerViewModel internal constructor(
@@ -195,8 +201,67 @@ class TrackerViewModel internal constructor(
         )
     }
 
+    private val _assigningQuickLogTrackerId = MutableStateFlow(
+        savedStateHandle.get<Long?>(KEY_ASSIGNING_QUICK_LOG_ID),
+    )
+    val assigningQuickLogTrackerId: StateFlow<Long?> = _assigningQuickLogTrackerId.asStateFlow()
+
+    fun openQuickLogAssign(trackerId: Long) {
+        _assigningQuickLogTrackerId.value = trackerId
+        savedStateHandle[KEY_ASSIGNING_QUICK_LOG_ID] = trackerId
+    }
+
+    fun dismissQuickLogAssign() {
+        _assigningQuickLogTrackerId.value = null
+        savedStateHandle[KEY_ASSIGNING_QUICK_LOG_ID] = null
+    }
+
+    fun quickStart(baseName: String) = safeLaunch("Failed to quick start \"$baseName\"") {
+        val (_, resolvedName) = repository.quickStartTracker(baseName)
+        widgetUpdater.refresh()
+        _snackbarFeedback.send(
+            SnackbarFeedback(
+                UiText.StringResource(R.string.msg_quick_log_started, listOf(resolvedName)),
+            ),
+        )
+    }
+
+    fun promoteQuickLog(
+        trackerId: Long,
+        name: String,
+        emoji: String? = null,
+        colorHex: String? = null,
+    ) = safeLaunch("Failed to name quick log \"$name\"") {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return@safeLaunch
+        repository.updateTracker(trackerId, trimmed, emoji, colorHex, mode = null)
+        dismissQuickLogAssign()
+        widgetUpdater.refresh()
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_quick_log_named, listOf(trimmed))),
+        )
+    }
+
+    fun assignQuickLogToTracker(
+        sourceTrackerId: Long,
+        targetTrackerId: Long,
+    ) = safeLaunch("Failed to assign quick log") {
+        val targetName = repository.assignQuickLogToTracker(sourceTrackerId, targetTrackerId)
+        synchronized(recordsCache) { recordsCache.remove(sourceTrackerId) }
+        dismissQuickLogAssign()
+        widgetUpdater.refresh()
+        if (targetName != null) {
+            _snackbarFeedback.send(
+                SnackbarFeedback(
+                    UiText.StringResource(R.string.msg_quick_log_moved, listOf(targetName)),
+                ),
+            )
+        }
+    }
+
     fun toggleTracker(trackerId: Long) = safeLaunch("Failed to toggle tracker") {
         val tracker = trackers.value.find { it.id == trackerId }
+        val wasRunning = tracker?.state is TrackerState.Running
         val wasInstant = repository.toggleTracker(trackerId)
         widgetUpdater.refresh()
         if (wasInstant) {
@@ -208,6 +273,17 @@ class TrackerViewModel internal constructor(
                     ),
                 ),
             )
+        } else if (wasRunning && tracker.isQuickLog) {
+            _snackbarFeedback.send(
+                SnackbarFeedback(
+                    message = UiText.StringResource(
+                        R.string.msg_quick_log_stopped,
+                        listOf(tracker.name),
+                    ),
+                    actionLabel = UiText.StringResource(R.string.action_assign),
+                    onAction = { openQuickLogAssign(trackerId) },
+                ),
+            )
         }
     }
 
@@ -217,8 +293,22 @@ class TrackerViewModel internal constructor(
     }
 
     fun stopTracker(trackerId: Long) = safeLaunch("Failed to stop tracker") {
+        val tracker = trackers.value.find { it.id == trackerId }
+        val wasRunning = tracker?.state is TrackerState.Running
         repository.stopTracker(trackerId)
         widgetUpdater.refresh()
+        if (wasRunning && tracker.isQuickLog) {
+            _snackbarFeedback.send(
+                SnackbarFeedback(
+                    message = UiText.StringResource(
+                        R.string.msg_quick_log_stopped,
+                        listOf(tracker.name),
+                    ),
+                    actionLabel = UiText.StringResource(R.string.action_assign),
+                    onAction = { openQuickLogAssign(trackerId) },
+                ),
+            )
+        }
     }
 
     private val recordsCache = mutableMapOf<Long, Flow<List<TimestampRecord>>>()
@@ -281,6 +371,7 @@ class TrackerViewModel internal constructor(
             ?: archivedTrackers.value.find { it.id == trackerId }
         repository.deleteTracker(trackerId)
         synchronized(recordsCache) { recordsCache.remove(trackerId) }
+        if (_assigningQuickLogTrackerId.value == trackerId) dismissQuickLogAssign()
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(
@@ -309,6 +400,7 @@ class TrackerViewModel internal constructor(
     fun archiveTracker(trackerId: Long) = safeLaunch("Failed to archive tracker") {
         val tracker = trackers.value.find { it.id == trackerId }
         repository.archiveTracker(trackerId)
+        if (_assigningQuickLogTrackerId.value == trackerId) dismissQuickLogAssign()
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(
@@ -460,6 +552,7 @@ class TrackerViewModel internal constructor(
         private const val TAG = "TrackerViewModel"
         private const val FALLBACK_TRACKER_LABEL = "tracker"
         internal const val KEY_SELECTED_IDS = "selected_tracker_ids"
+        internal const val KEY_ASSIGNING_QUICK_LOG_ID = "assigning_quick_log_tracker_id"
 
         internal fun sortTrackers(
             trackers: List<Tracker>,

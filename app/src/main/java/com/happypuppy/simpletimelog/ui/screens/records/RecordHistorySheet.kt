@@ -48,6 +48,7 @@ import com.happypuppy.simpletimelog.ui.shared.AppEmptyState
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.theme.tabular
 import com.happypuppy.simpletimelog.ui.util.formatDateTime
+import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
 import java.time.ZoneId
 
@@ -205,28 +206,66 @@ private fun RecordRow(
     val startFormatted = remember(record.startTimestamp, use24Hour) {
         formatDateTime(record.startTimestamp, zone, use24Hour)
     }
-    val endFormatted = remember(record.endTimestamp, use24Hour) {
-        record.endTimestamp?.let { formatDateTime(it, zone, use24Hour) }
+    val spanRangeText = remember(record.startTimestamp, record.endTimestamp, use24Hour) {
+        record.endTimestamp?.let { end ->
+            formatSpanRange(
+                start = record.startTimestamp,
+                end = end,
+                zone = zone,
+                use24Hour = use24Hour,
+            )
+        }
     }
 
     ListItem(
         modifier = Modifier.clickable(role = Role.Button, onClick = onEdit),
         headlineContent = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = startFormatted,
-                    style = MaterialTheme.typography.bodyMedium.tabular(),
-                )
-                if (endFormatted != null && !record.isInstant && endFormatted != startFormatted) {
+            when {
+                record.isRunning -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.state_running),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                record.isInstant -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.record_badge_stamp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Text(
+                            text = startFormatted,
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                        )
+                    }
+                }
+                record.deltaDuration != null -> {
                     Text(
-                        text = "-",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = formatDuration(record.deltaDuration),
+                        style = MaterialTheme.typography.titleMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+                else -> {
                     Text(
-                        text = endFormatted,
+                        text = startFormatted,
                         style = MaterialTheme.typography.bodyMedium.tabular(),
                     )
                 }
@@ -234,45 +273,17 @@ private fun RecordRow(
         },
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    when {
-                        record.isRunning -> {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.small,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.state_running),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        record.isInstant -> {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = MaterialTheme.shapes.small,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.record_badge_stamp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        record.deltaDuration != null -> {
-                            Text(
-                                text = formatDuration(record.deltaDuration),
-                                style = MaterialTheme.typography.labelMedium.tabular(),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                if (!record.isInstant) {
+                    val metaText = if (record.isRunning) {
+                        startFormatted
+                    } else {
+                        spanRangeText ?: startFormatted
                     }
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (!record.note.isNullOrBlank()) {
                     Text(

@@ -3,7 +3,8 @@ package com.happypuppy.simpletimelog.ui.shared
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -126,6 +128,7 @@ fun AppConfirmationDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppEmptyState(
     icon: ImageVector,
@@ -133,6 +136,7 @@ fun AppEmptyState(
     subtitle: String,
     modifier: Modifier = Modifier,
     primaryActionLabel: String? = null,
+    primaryActionIcon: ImageVector? = null,
     onPrimaryAction: (() -> Unit)? = null,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
@@ -175,10 +179,24 @@ fun AppEmptyState(
         )
         if (!primaryActionLabel.isNullOrBlank() && onPrimaryAction != null) {
             Spacer(modifier = Modifier.height(AppSpacing.xl))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
             ) {
+                Button(
+                    onClick = onPrimaryAction,
+                    modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
+                ) {
+                    if (primaryActionIcon != null) {
+                        Icon(
+                            imageVector = primaryActionIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                    }
+                    Text(text = primaryActionLabel)
+                }
                 if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
                     OutlinedButton(
                         onClick = onSecondaryAction,
@@ -186,12 +204,6 @@ fun AppEmptyState(
                     ) {
                         Text(text = secondaryActionLabel)
                     }
-                }
-                Button(
-                    onClick = onPrimaryAction,
-                    modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
-                ) {
-                    Text(text = primaryActionLabel)
                 }
             }
         }

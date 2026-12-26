@@ -35,9 +35,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -91,6 +93,8 @@ class TrackerViewModelTest {
         sortOrder: Int = 0,
         totalRecords: Int = 0,
         mode: TrackerMode = TrackerMode.SPAN,
+        isQuickLog: Boolean = false,
+        state: TrackerState = TrackerState.Idle,
     ) = Tracker(
         id = id,
         name = name,
@@ -98,8 +102,9 @@ class TrackerViewModelTest {
         colorHex = null,
         mode = mode,
         sortOrder = sortOrder,
-        state = TrackerState.Idle,
-        currentStartTime = null,
+        isQuickLog = isQuickLog,
+        state = state,
+        currentStartTime = (state as? TrackerState.Running)?.since,
         lastDelta = null,
         averageDelta = null,
         totalRecords = totalRecords,
@@ -522,5 +527,101 @@ class TrackerViewModelTest {
             assertEquals(UiText.StringResource(R.string.msg_generic_error), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun quickStartCreatesQuickLogAndEmitsStartedSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.quickStartTracker("Quick log") } returns (12L to "Quick log")
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.quickStart("Quick log")
+            advanceUntilIdle()
+            assertEquals(
+                UiText.StringResource(R.string.msg_quick_log_started, listOf("Quick log")),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun stoppingRunningQuickLogEmitsAssignSnackbarThatOpensAssignSheet() = runTest(testDispatcher) {
+        val runningQuickLog = tracker(
+            id = 15L,
+            name = "Quick log",
+            isQuickLog = true,
+            state = TrackerState.Running(Instant.ofEpochMilli(1000L)),
+        )
+        trackersFlow.value = listOf(runningQuickLog)
+        coEvery { repository.toggleTracker(15L) } returns false
+        val vm = newViewModel()
+        vm.trackers.test {
+            awaitItem()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.snackbarFeedback.test {
+            vm.toggleTracker(15L)
+            advanceUntilIdle()
+            val feedback = awaitItem()
+            assertEquals(
+                UiText.StringResource(R.string.msg_quick_log_stopped, listOf("Quick log")),
+                feedback.message,
+            )
+            assertEquals(UiText.StringResource(R.string.action_assign), feedback.resolvedActionLabel)
+            assertNotNull(feedback.resolvedOnAction)
+            feedback.resolvedOnAction?.invoke()
+            assertEquals(15L, vm.assigningQuickLogTrackerId.value)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun promoteQuickLogUpdatesTrackerDismissesAssignSheetAndEmitsSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.updateTracker(15L, "Dentist wait", null, null, null) } returns Unit
+        val vm = newViewModel()
+        vm.openQuickLogAssign(15L)
+        assertEquals(15L, vm.assigningQuickLogTrackerId.value)
+        vm.userMessage.test {
+            vm.promoteQuickLog(15L, "  Dentist wait  ")
+            advanceUntilIdle()
+            assertNull(vm.assigningQuickLogTrackerId.value)
+            assertEquals(
+                UiText.StringResource(R.string.msg_quick_log_named, listOf("Dentist wait")),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun assignQuickLogToTrackerMovesRecordsEvictsCacheAndEmitsSnackbar() = runTest(testDispatcher) {
+        every { repository.getRecordsForTracker(15L) } returns flowOf(emptyList())
+        coEvery { repository.assignQuickLogToTracker(15L, 2L) } returns "Commute"
+        val vm = newViewModel()
+        val cachedBefore = vm.getRecordsForTracker(15L)
+        vm.openQuickLogAssign(15L)
+        vm.userMessage.test {
+            vm.assignQuickLogToTracker(15L, 2L)
+            advanceUntilIdle()
+            assertNull(vm.assigningQuickLogTrackerId.value)
+            assertEquals(
+                UiText.StringResource(R.string.msg_quick_log_moved, listOf("Commute")),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+        val cachedAfter = vm.getRecordsForTracker(15L)
+        assertNotSame(cachedBefore, cachedAfter)
+    }
+
+    @Test
+    fun assigningQuickLogTrackerIdSurvivesViewModelRecreation() = runTest(testDispatcher) {
+        val handle = SavedStateHandle()
+        val firstVm = newViewModel(handle)
+        firstVm.openQuickLogAssign(42L)
+
+        val restoredVm = newViewModel(handle)
+        assertEquals(42L, restoredVm.assigningQuickLogTrackerId.value)
     }
 }

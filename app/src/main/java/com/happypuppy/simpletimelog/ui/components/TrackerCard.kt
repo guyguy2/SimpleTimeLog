@@ -19,15 +19,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -45,7 +47,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
 import com.happypuppy.simpletimelog.ui.shared.darkModeCardBorder
 import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.util.formatStartTime
 import java.util.Locale
 import kotlin.time.Duration
@@ -70,6 +72,7 @@ fun TrackerCard(
     onLongClick: () -> Unit,
     onOpenOptions: () -> Unit,
     modifier: Modifier = Modifier,
+    onAssignQuickLog: (() -> Unit)? = null,
     showReorderButtons: Boolean = false,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -169,26 +172,42 @@ fun TrackerCard(
                     }
                 }
 
-                if (tracker.lastDelta != null || tracker.averageDelta != null) {
+                if (tracker.lastDelta != null) {
                     Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = formatDuration(tracker.lastDelta),
+                            style = MaterialTheme.typography.headlineSmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (tracker.lastTimestamp != null && tracker.lastEndTimestamp != null) {
+                            Text(
+                                text = formatSpanRange(
+                                    start = tracker.lastTimestamp,
+                                    end = tracker.lastEndTimestamp,
+                                    use24Hour = use24Hour,
+                                ),
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (tracker.isQuickLog && onAssignQuickLog != null) {
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                    FilledTonalButton(
+                        onClick = onAssignQuickLog,
+                        modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
                     ) {
-                        if (tracker.lastDelta != null) {
-                            StatChip(
-                                icon = Icons.Rounded.History,
-                                value = formatDuration(tracker.lastDelta),
-                            )
-                        }
-                        if (tracker.averageDelta != null) {
-                            StatChip(
-                                icon = Icons.AutoMirrored.Rounded.TrendingFlat,
-                                value = formatDuration(tracker.averageDelta),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Label,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text(text = stringResource(R.string.action_name_or_assign))
                     }
                 }
 
@@ -268,28 +287,6 @@ fun TrackerCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatChip(
-    icon: ImageVector,
-    value: String,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyLarge.tabular(),
-        )
     }
 }
 

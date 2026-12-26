@@ -287,4 +287,151 @@ class TrackerRepositoryTest {
         assertEquals(1, insertedSlot.captured.size)
         assertEquals(360_000L, insertedSlot.captured.single().endTimestamp)
     }
+
+    @Test
+    fun quickStartTrackerCreatesTopSortedQuickLogAndStartsRunningRecord() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val now = 5_000_000L
+        coEvery { trackerDao.getActiveTrackersSnapshot() } returns listOf(
+            TrackerEntity(id = 1L, name = "Quick log", sortOrder = 0, isQuickLog = true),
+        )
+        coEvery { trackerDao.getTopSortOrder() } returns -1
+        val trackerSlot = slot<TrackerEntity>()
+        coEvery { trackerDao.insertTracker(capture(trackerSlot)) } returns 2L
+        val recordSlot = slot<TimestampRecordEntity>()
+        coEvery { recordDao.insertRecord(capture(recordSlot)) } returns 20L
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { now },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val (id, name) = repo.quickStartTracker("Quick log")
+        assertEquals(2L, id)
+        assertEquals("Quick log 2", name)
+        assertTrue(trackerSlot.captured.isQuickLog)
+        assertEquals(-1, trackerSlot.captured.sortOrder)
+        assertEquals(TrackerMode.SPAN.name, trackerSlot.captured.mode)
+        assertEquals(2L, recordSlot.captured.trackerId)
+        assertEquals(now, recordSlot.captured.startTimestamp)
+        assertEquals(null, recordSlot.captured.endTimestamp)
+    }
+
+    @Test
+    fun updateTrackerClearsIsQuickLogFlag() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        coEvery { trackerDao.getTrackerById(8L) } returns TrackerEntity(
+            id = 8L,
+            name = "Quick log",
+            isQuickLog = true,
+        )
+        val updatedSlot = slot<TrackerEntity>()
+        coEvery { trackerDao.updateTracker(capture(updatedSlot)) } returns Unit
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 1_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        repo.updateTracker(8L, "Errand", null, null)
+        assertEquals("Errand", updatedSlot.captured.name)
+        assertEquals(false, updatedSlot.captured.isQuickLog)
+    }
+
+    @Test
+    fun assignQuickLogToTrackerReassignsRecordsAndDeletesSource() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val source = TrackerEntity(id = 10L, name = "Quick log", isQuickLog = true)
+        val target = TrackerEntity(id = 1L, name = "Commute", mode = TrackerMode.SPAN.name)
+        coEvery { trackerDao.getTrackerById(10L) } returns source
+        coEvery { trackerDao.getTrackerById(1L) } returns target
+        coEvery { recordDao.getRunningRecord(10L) } returns null
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 9_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val targetName = repo.assignQuickLogToTracker(sourceTrackerId = 10L, targetTrackerId = 1L)
+        assertEquals("Commute", targetName)
+        coVerify { recordDao.reassignRecords(fromTrackerId = 10L, toTrackerId = 1L) }
+        coVerify { trackerDao.deleteTracker(source) }
+    }
+
+    @Test
+    fun assignRunningQuickLogToRunningTargetStopsTargetFirst() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val now = 9_500L
+        val source = TrackerEntity(id = 10L, name = "Quick log", isQuickLog = true)
+        val target = TrackerEntity(id = 1L, name = "Commute", mode = TrackerMode.SPAN.name)
+        coEvery { trackerDao.getTrackerById(10L) } returns source
+        coEvery { trackerDao.getTrackerById(1L) } returns target
+        coEvery { recordDao.getRunningRecord(10L) } returns TimestampRecordEntity(
+            id = 50L,
+            trackerId = 10L,
+            startTimestamp = 8_000L,
+        )
+        coEvery { recordDao.getRunningRecord(1L) } returns TimestampRecordEntity(
+            id = 51L,
+            trackerId = 1L,
+            startTimestamp = 7_000L,
+        )
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { now },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val targetName = repo.assignQuickLogToTracker(sourceTrackerId = 10L, targetTrackerId = 1L)
+        assertEquals("Commute", targetName)
+        coVerify { recordDao.stopRunningForTracker(1L, now) }
+        coVerify { recordDao.reassignRecords(10L, 1L) }
+        coVerify { trackerDao.deleteTracker(source) }
+    }
+
+    @Test
+    fun assignRunningQuickLogToInstantTargetStopsSourceFirst() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val now = 9_800L
+        val source = TrackerEntity(id = 10L, name = "Quick log", isQuickLog = true)
+        val target = TrackerEntity(id = 2L, name = "Water", mode = TrackerMode.INSTANT.name)
+        coEvery { trackerDao.getTrackerById(10L) } returns source
+        coEvery { trackerDao.getTrackerById(2L) } returns target
+        coEvery { recordDao.getRunningRecord(10L) } returns TimestampRecordEntity(
+            id = 50L,
+            trackerId = 10L,
+            startTimestamp = 8_000L,
+        )
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { now },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val targetName = repo.assignQuickLogToTracker(sourceTrackerId = 10L, targetTrackerId = 2L)
+        assertEquals("Water", targetName)
+        coVerify { recordDao.stopRunningForTracker(10L, now) }
+        coVerify { recordDao.reassignRecords(10L, 2L) }
+        coVerify { trackerDao.deleteTracker(source) }
+    }
 }

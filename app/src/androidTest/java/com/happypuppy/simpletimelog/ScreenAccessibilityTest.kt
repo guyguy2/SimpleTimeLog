@@ -127,4 +127,36 @@ class ScreenAccessibilityTest {
         val cardsCd = composeRule.activity.getString(R.string.view_mode_cards)
         composeRule.onNodeWithContentDescription(cardsCd).performClick()
     }
+
+    @Test
+    fun quickStartAndAssignSheet_passAccessibilityChecks() {
+        val quickStartCd = composeRule.activity.getString(R.string.cd_quick_start)
+        val quickStartBtn = composeRule.activity.getString(R.string.action_quick_start)
+        val assignLabel = composeRule.activity.getString(R.string.action_name_or_assign)
+        val fieldName = composeRule.activity.getString(R.string.field_name)
+        val saveAsNewLabel = composeRule.activity.getString(R.string.action_save_as_new_tracker)
+
+        if (composeRule.onAllNodesWithText(quickStartBtn).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText(quickStartBtn).performClick()
+        } else {
+            composeRule.onNodeWithContentDescription(quickStartCd).performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(assignLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        composeRule.onNodeWithText(assignLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(saveAsNewLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        composeRule.onNodeWithText(fieldName).performTextInput("Errand")
+        composeRule.onNodeWithText(saveAsNewLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Errand").fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+    }
 }

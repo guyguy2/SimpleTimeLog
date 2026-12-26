@@ -17,6 +17,7 @@ data class BackupTrackerRecord(
     val isArchived: Boolean,
     val createdAt: Long,
     val sortOrder: Int,
+    val isQuickLog: Boolean = false,
     val records: List<BackupTimestampEntry>,
 )
 
@@ -54,6 +55,7 @@ object BackupManager {
                 put("isArchived", tracker.isArchived)
                 put("createdAt", tracker.createdAt)
                 put("sortOrder", tracker.sortOrder)
+                if (tracker.isQuickLog) put("isQuickLog", true)
                 val recArray = JSONArray()
                 recordsByTracker[tracker.id].orEmpty().forEach { rec ->
                     val recJson = JSONObject().apply {
@@ -92,6 +94,7 @@ object BackupManager {
             val isArchived = obj.optBoolean("isArchived", false)
             val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
             val sortOrder = obj.optInt("sortOrder", i)
+            val isQuickLog = obj.optBoolean("isQuickLog", false)
             val recordsArray = obj.optJSONArray("records") ?: JSONArray()
             val records = mutableListOf<BackupTimestampEntry>()
             for (j in 0 until recordsArray.length()) {
@@ -122,6 +125,7 @@ object BackupManager {
                     isArchived = isArchived,
                     createdAt = createdAt,
                     sortOrder = sortOrder,
+                    isQuickLog = isQuickLog,
                     records = records,
                 ),
             )

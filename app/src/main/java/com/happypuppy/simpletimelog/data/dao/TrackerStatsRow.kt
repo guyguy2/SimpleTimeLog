@@ -12,6 +12,7 @@ data class TrackerStatsRow(
     val maxDeltaMs: Long? = null,
     val lastDeltaMs: Long?,
     val lastTimestampMs: Long? = null,
+    val lastEndTimestampMs: Long? = null,
     val todayRecords: Int,
     val runningSince: Long?,
 )

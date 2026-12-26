@@ -29,7 +29,10 @@ object DatabaseModule {
             SimpleTimeLogDatabase::class.java,
             SimpleTimeLogDatabase.DATABASE_NAME,
         )
-            .addMigrations(SimpleTimeLogDatabase.MIGRATION_1_2)
+            .addMigrations(
+                SimpleTimeLogDatabase.MIGRATION_1_2,
+                SimpleTimeLogDatabase.MIGRATION_2_3,
+            )
             .build()
     }
 

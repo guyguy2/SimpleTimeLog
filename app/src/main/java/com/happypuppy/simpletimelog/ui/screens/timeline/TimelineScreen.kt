@@ -70,6 +70,7 @@ import com.happypuppy.simpletimelog.ui.shared.AppEmptyState
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
 import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.util.formatStartTime
 import com.happypuppy.simpletimelog.ui.util.parseColorHex
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
@@ -553,48 +554,38 @@ private fun EventContent(
     val startTime = remember(event.record.startTimestamp, use24Hour) {
         formatStartTime(event.record.startTimestamp, zone, use24Hour)
     }
-    val endTime = remember(event.record.endTimestamp, use24Hour) {
-        event.record.endTimestamp?.let { formatStartTime(it, zone, use24Hour) }
-    }
-    val collapseRange = endTime != null && (endTime == startTime || event.record.isInstant)
-
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (event.trackerEmoji != null) {
-                Text(
-                    text = event.trackerEmoji,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(end = AppSpacing.sm),
-                )
-            }
-            Text(
-                text = event.trackerName,
-                style = MaterialTheme.typography.titleSmall,
+    val spanRange = remember(event.record.startTimestamp, event.record.endTimestamp, use24Hour) {
+        event.record.endTimestamp?.let { end ->
+            formatSpanRange(
+                start = event.record.startTimestamp,
+                end = end,
+                zone = zone,
+                use24Hour = use24Hour,
+                today = event.record.startTimestamp.atZone(zone).toLocalDate(),
             )
         }
+    }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
+    Column {
         Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
-            Text(
-                text = startTime,
-                style = MaterialTheme.typography.bodyMedium.tabular(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (endTime != null && !collapseRange) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                if (event.trackerEmoji != null) {
+                    Text(
+                        text = event.trackerEmoji,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(end = AppSpacing.sm),
+                    )
+                }
                 Text(
-                    text = "-",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = endTime,
-                    style = MaterialTheme.typography.bodyMedium.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = event.trackerName,
+                    style = MaterialTheme.typography.titleSmall,
                 )
             }
 
@@ -628,12 +619,23 @@ private fun EventContent(
                 event.record.deltaDuration != null -> {
                     Text(
                         text = formatDuration(event.record.deltaDuration),
-                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        style = MaterialTheme.typography.titleMedium.tabular(),
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Text(
+            text = when {
+                isRunning || event.record.isInstant -> startTime
+                else -> spanRange ?: startTime
+            },
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         if (!event.record.note.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(2.dp))

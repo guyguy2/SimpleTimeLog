@@ -81,10 +81,21 @@ class TrackerMappersTest {
     @Test
     fun lastDeltaWithoutRunningSinceProducesCompletedState() {
         val tracker = TrackerEntity(id = 1, name = "Wait")
-        val row = stats(id = 1, total = 1, avg = 90_000.0, last = 90_000L, today = 1)
+        val row = TrackerStatsRow(
+            trackerId = 1,
+            totalRecords = 1,
+            averageDeltaMs = 90_000.0,
+            lastDeltaMs = 90_000L,
+            lastTimestampMs = epoch("2026-04-29T08:00:00Z"),
+            lastEndTimestampMs = epoch("2026-04-29T08:01:30Z"),
+            todayRecords = 1,
+            runningSince = null,
+        )
         val result = mapTrackers(listOf(tracker), listOf(row)).single()
         assertEquals(TrackerState.Completed(lastDelta = 90_000.milliseconds), result.state)
         assertEquals(90_000.milliseconds, result.lastDelta)
+        assertEquals(Instant.parse("2026-04-29T08:00:00Z"), result.lastTimestamp)
+        assertEquals(Instant.parse("2026-04-29T08:01:30Z"), result.lastEndTimestamp)
         assertEquals(90_000.milliseconds, result.averageDelta)
         assertEquals(1, result.totalRecords)
         assertEquals(1, result.todayRecords)

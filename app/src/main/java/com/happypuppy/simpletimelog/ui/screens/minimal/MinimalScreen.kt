@@ -21,18 +21,22 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +71,7 @@ import com.happypuppy.simpletimelog.ui.shared.LocalHapticsEnabled
 import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
 import com.happypuppy.simpletimelog.ui.shared.darkModeCardBorder
 import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.util.formatStartTime
 import kotlinx.coroutines.delay
 
@@ -79,6 +84,7 @@ fun FocusTrackersContent(
     onOpenOptions: (Long) -> Unit,
     onRequestAdd: () -> Unit,
     modifier: Modifier = Modifier,
+    onAssignQuickLog: (Long) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
@@ -247,32 +253,53 @@ fun FocusTrackersContent(
                     )
                 }
 
+                if (tracker.isQuickLog) {
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+                    FilledTonalButton(
+                        onClick = { onAssignQuickLog(tracker.id) },
+                        modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Label,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text(text = stringResource(R.string.action_name_or_assign))
+                    }
+                }
+
                 if (tracker.totalRecords > 0) {
                     Spacer(modifier = Modifier.height(AppSpacing.md))
-                    val lastPrefix = stringResource(R.string.focus_last_label)
-                    val avgPrefix = stringResource(R.string.focus_average_label)
-                    val todayTotal = stringResource(
-                        R.string.focus_today_total,
-                        tracker.todayRecords,
-                        tracker.totalRecords,
-                    )
-                    val statText = buildString {
-                        if (tracker.lastDelta != null) {
-                            append(lastPrefix).append(' ').append(formatDuration(tracker.lastDelta))
+                    if (tracker.lastDelta != null) {
+                        Text(
+                            text = formatDuration(tracker.lastDelta),
+                            style = MaterialTheme.typography.headlineMedium.tabular(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (tracker.lastTimestamp != null && tracker.lastEndTimestamp != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = formatSpanRange(
+                                    start = tracker.lastTimestamp,
+                                    end = tracker.lastEndTimestamp,
+                                    use24Hour = use24Hour,
+                                ),
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        if (tracker.averageDelta != null) {
-                            if (isNotEmpty()) append("  \u00B7  ")
-                            append(avgPrefix).append(' ').append(formatDuration(tracker.averageDelta))
-                        }
-                        if (isEmpty()) {
-                            append(todayTotal)
-                        }
+                    } else {
+                        Text(
+                            text = stringResource(
+                                R.string.focus_today_total,
+                                tracker.todayRecords,
+                                tracker.totalRecords,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        text = statText,
-                        style = MaterialTheme.typography.bodyMedium.tabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
 
                 if (!isRunning) {

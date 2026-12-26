@@ -35,7 +35,7 @@ class TrackerRepository internal constructor(
     private val zoneProvider: () -> ZoneId,
     private val nowProvider: () -> Long,
     private val dayFlow: Flow<LocalDate>,
-    private val transactionRunner: suspend (suspend () -> ImportSummary) -> ImportSummary = { it() },
+    private val transactionRunner: suspend (suspend () -> Any?) -> Any? = { it() },
 ) {
     @Inject
     constructor(
@@ -53,6 +53,10 @@ class TrackerRepository internal constructor(
 
     private val toggleMutex = Mutex()
     private val dayRefreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> inTransaction(block: suspend () -> T): T =
+        transactionRunner { block() } as T
 
     /**
      * Re-evaluates the current local date boundary (for example on Activity ON_RESUME)
@@ -120,6 +124,68 @@ class TrackerRepository internal constructor(
         return trackerDao.insertTracker(tracker)
     }
 
+    /**
+     * Creates a temporary quick-log span tracker at the top of the list and immediately starts it.
+     * Returns the new tracker ID and resolved unique name.
+     */
+    suspend fun quickStartTracker(baseName: String): Pair<Long, String> = toggleMutex.withLock {
+        inTransaction {
+            val existingNames = trackerDao.getActiveTrackersSnapshot()
+                .map { it.name.trim().lowercase() }
+                .toSet()
+            val resolvedName = resolveUniqueQuickLogName(baseName, existingNames)
+            val topSortOrder = trackerDao.getTopSortOrder()
+            val now = nowProvider()
+            val trackerId = trackerDao.insertTracker(
+                TrackerEntity(
+                    name = resolvedName,
+                    emoji = null,
+                    colorHex = null,
+                    createdAt = now,
+                    mode = TrackerMode.SPAN.name,
+                    sortOrder = topSortOrder,
+                    isQuickLog = true,
+                ),
+            )
+            timestampRecordDao.insertRecord(
+                TimestampRecordEntity(
+                    trackerId = trackerId,
+                    startTimestamp = now,
+                ),
+            )
+            trackerId to resolvedName
+        }
+    }
+
+    /**
+     * Moves all records from a temporary quick-log tracker into an existing tracker and removes
+     * the temporary tracker. Returns the target tracker's name, or null if either tracker is missing.
+     */
+    suspend fun assignQuickLogToTracker(
+        sourceTrackerId: Long,
+        targetTrackerId: Long,
+    ): String? = toggleMutex.withLock {
+        if (sourceTrackerId == targetTrackerId) return@withLock null
+        inTransaction {
+            val source = trackerDao.getTrackerById(sourceTrackerId) ?: return@inTransaction null
+            val target = trackerDao.getTrackerById(targetTrackerId) ?: return@inTransaction null
+            val sourceRunning = timestampRecordDao.getRunningRecord(sourceTrackerId)
+            if (sourceRunning != null) {
+                if (parseTrackerMode(target.mode) == TrackerMode.INSTANT) {
+                    timestampRecordDao.stopRunningForTracker(sourceTrackerId, endTime = nowProvider())
+                } else if (timestampRecordDao.getRunningRecord(targetTrackerId) != null) {
+                    timestampRecordDao.stopRunningForTracker(targetTrackerId, endTime = nowProvider())
+                }
+            }
+            timestampRecordDao.reassignRecords(
+                fromTrackerId = sourceTrackerId,
+                toTrackerId = targetTrackerId,
+            )
+            trackerDao.deleteTracker(source)
+            target.name
+        }
+    }
+
     suspend fun updateTracker(
         id: Long,
         name: String,
@@ -137,6 +203,7 @@ class TrackerRepository internal constructor(
                 emoji = emoji?.ifBlank { null },
                 colorHex = colorHex,
                 mode = mode?.name ?: existing.mode,
+                isQuickLog = false,
             ),
         )
     }
@@ -373,7 +440,7 @@ class TrackerRepository internal constructor(
     internal suspend fun importParsedTrackers(parsed: List<BackupTrackerRecord>): ImportSummary {
         if (parsed.isEmpty()) return ImportSummary(0, 0)
         return toggleMutex.withLock {
-            transactionRunner {
+            inTransaction {
                 val existingByName = trackerDao.getAllTrackersSnapshot()
                     .associateBy { it.name.trim().lowercase() }
                     .toMutableMap()
@@ -407,6 +474,7 @@ class TrackerRepository internal constructor(
                             isArchived = item.isArchived,
                             mode = item.mode.name,
                             sortOrder = nextOrder++,
+                            isQuickLog = item.isQuickLog,
                         )
                         val insertedId = trackerDao.insertTracker(newEntity)
                         existingByName[key] = newEntity.copy(id = insertedId)
@@ -459,6 +527,19 @@ class TrackerRepository internal constructor(
     }
 
     companion object {
+        internal fun resolveUniqueQuickLogName(
+            baseName: String,
+            existingNamesLower: Set<String>,
+        ): String {
+            val base = baseName.trim().ifEmpty { "Quick log" }
+            if (base.lowercase() !in existingNamesLower) return base
+            var suffix = 2
+            while ("$base $suffix".lowercase() in existingNamesLower) {
+                suffix++
+            }
+            return "$base $suffix"
+        }
+
         /**
          * Emits today's [LocalDate] immediately and again just after each local midnight.
          */

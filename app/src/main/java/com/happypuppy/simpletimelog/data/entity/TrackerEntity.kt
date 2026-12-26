@@ -18,4 +18,6 @@ data class TrackerEntity(
     val mode: String = TrackerMode.SPAN.name,
     @ColumnInfo(defaultValue = "0")
     val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "0")
+    val isQuickLog: Boolean = false,
 )

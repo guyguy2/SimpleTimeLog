@@ -349,12 +349,16 @@ fun InsightsScreen(
 
                 if (trackers.isEmpty()) {
                     item(key = "insights_empty") {
+                        val quickLogDefaultName = stringResource(R.string.quick_log_default_name)
                         AppEmptyState(
                             icon = Icons.Rounded.HourglassEmpty,
                             title = stringResource(R.string.trackers_empty_title),
                             subtitle = stringResource(R.string.trackers_empty_subtitle),
-                            primaryActionLabel = stringResource(R.string.action_create_first_tracker),
-                            onPrimaryAction = { showAddDialog = true },
+                            primaryActionLabel = stringResource(R.string.action_quick_start),
+                            primaryActionIcon = Icons.Rounded.PlayArrow,
+                            onPrimaryAction = { viewModel.quickStart(quickLogDefaultName) },
+                            secondaryActionLabel = stringResource(R.string.action_create_tracker),
+                            onSecondaryAction = { showAddDialog = true },
                             modifier = Modifier.padding(vertical = AppSpacing.xl),
                         )
                     }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.TouchApp
@@ -157,6 +159,14 @@ fun TrackersScreen(
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val reducedMotion = LocalReducedMotion.current
+    val quickLogDefaultName = stringResource(R.string.quick_log_default_name)
+
+    fun triggerQuickStart() {
+        if (hapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        viewModel.quickStart(quickLogDefaultName)
+    }
 
     LaunchedEffect(searchVisible) {
         if (!searchVisible && searchQuery.isNotEmpty()) {
@@ -188,15 +198,26 @@ fun TrackersScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         floatingActionButton = {
             if (prefs.trackerViewMode == TrackerViewMode.SWIPE && runningCount > 0) {
-                FloatingActionButton(onClick = { showStopAllDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.StopCircle,
-                        contentDescription = stringResource(R.string.cd_stop_all_running, runningCount),
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
+                ) {
+                    QuickStartFab(
+                        visible = trackers.isNotEmpty(),
+                        onClick = { triggerQuickStart() },
                     )
+                    FloatingActionButton(onClick = { showStopAllDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.StopCircle,
+                            contentDescription = stringResource(R.string.cd_stop_all_running, runningCount),
+                        )
+                    }
                 }
             } else {
                 FabMenu(
                     expanded = fabExpanded,
+                    showQuickStart = trackers.isNotEmpty() && !fabExpanded,
+                    onQuickStart = { triggerQuickStart() },
                     onToggle = { fabExpanded = !fabExpanded },
                     onPresetClick = { name, emoji, mode ->
                         viewModel.createAndStart(name = name, emoji = emoji, mode = mode)
@@ -268,15 +289,20 @@ fun TrackersScreen(
                 when {
                     trackers.isEmpty() -> {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center,
                         ) {
                             AppEmptyState(
                                 icon = Icons.Rounded.HourglassEmpty,
                                 title = stringResource(R.string.trackers_empty_title),
                                 subtitle = stringResource(R.string.trackers_empty_subtitle),
-                                primaryActionLabel = stringResource(R.string.action_create_first_tracker),
-                                onPrimaryAction = { showAddDialog = true },
+                                primaryActionLabel = stringResource(R.string.action_quick_start),
+                                primaryActionIcon = Icons.Rounded.PlayArrow,
+                                onPrimaryAction = { triggerQuickStart() },
+                                secondaryActionLabel = stringResource(R.string.action_create_tracker),
+                                onSecondaryAction = { showAddDialog = true },
                             )
                         }
                     }
@@ -303,6 +329,7 @@ fun TrackersScreen(
                             onToggle = { id -> viewModel.toggleTracker(id) },
                             onOpenOptions = { id -> selectedTrackerId = id },
                             onRequestAdd = { showAddDialog = true },
+                            onAssignQuickLog = { id -> viewModel.openQuickLogAssign(id) },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -315,6 +342,7 @@ fun TrackersScreen(
                             onStop = { id -> viewModel.stopTracker(id) },
                             onArchive = { id -> viewModel.archiveTracker(id) },
                             onOpenOptions = { id -> selectedTrackerId = id },
+                            onAssignQuickLog = { id -> viewModel.openQuickLogAssign(id) },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -409,6 +437,11 @@ fun TrackersScreen(
                                         viewModel.toggleSelection(tracker.id)
                                     },
                                     onOpenOptions = { selectedTrackerId = tracker.id },
+                                    onAssignQuickLog = if (tracker.isQuickLog && !selectionMode) {
+                                        { viewModel.openQuickLogAssign(tracker.id) }
+                                    } else {
+                                        null
+                                    },
                                     showReorderButtons = allowReorder,
                                     canMoveUp = index > 0,
                                     canMoveDown = index < filteredTrackers.lastIndex,
@@ -476,6 +509,14 @@ fun TrackersScreen(
                     viewModel = viewModel,
                     use24Hour = use24Hour,
                     onDismiss = { selectedTrackerId = null },
+                    onAssignQuickLog = if (tracker.isQuickLog) {
+                        {
+                            selectedTrackerId = null
+                            viewModel.openQuickLogAssign(trackerId)
+                        }
+                    } else {
+                        null
+                    },
                     onEdit = { name, emoji, colorHex, mode ->
                         viewModel.updateTracker(trackerId, name, emoji, colorHex, mode)
                         selectedTrackerId = null
@@ -580,8 +621,38 @@ private fun TrackersControlsBar(
 }
 
 @Composable
+private fun QuickStartFab(
+    visible: Boolean,
+    onClick: () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) EnterTransition.None else scaleIn() + fadeIn(),
+        exit = if (reducedMotion) ExitTransition.None else scaleOut() + fadeOut(),
+    ) {
+        SmallFloatingActionButton(
+            onClick = onClick,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.defaultMinSize(
+                minWidth = AppSpacing.minTouchTarget,
+                minHeight = AppSpacing.minTouchTarget,
+            ),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(R.string.cd_quick_start),
+            )
+        }
+    }
+}
+
+@Composable
 private fun FabMenu(
     expanded: Boolean,
+    showQuickStart: Boolean,
+    onQuickStart: () -> Unit,
     onToggle: () -> Unit,
     onPresetClick: (name: String, emoji: String, mode: TrackerMode) -> Unit,
     onCustomClick: () -> Unit,
@@ -639,6 +710,11 @@ private fun FabMenu(
             icon = Icons.Rounded.DirectionsCar,
             label = commuteLabel,
             onClick = { onPresetClick(commuteLabel, "\uD83D\uDE97", TrackerMode.SPAN) },
+        )
+
+        QuickStartFab(
+            visible = showQuickStart,
+            onClick = onQuickStart,
         )
 
         FloatingActionButton(onClick = onToggle) {
@@ -911,7 +987,7 @@ private fun TrackerFormDialog(
 }
 
 @Composable
-private fun EmojiChipStrip(
+internal fun EmojiChipStrip(
     selected: String?,
     onSelect: (String?) -> Unit,
 ) {
@@ -1009,6 +1085,7 @@ fun TrackerManagementSheet(
     viewModel: TrackerViewModel = hiltViewModel(),
     use24Hour: Boolean = true,
     onDismiss: () -> Unit,
+    onAssignQuickLog: (() -> Unit)? = null,
     onEdit: (name: String, emoji: String?, colorHex: String?, mode: TrackerMode) -> Unit,
     onAddNote: (note: String) -> Unit,
     onArchive: () -> Unit,
@@ -1072,6 +1149,16 @@ fun TrackerManagementSheet(
                 }
 
                 HorizontalDivider()
+
+                if (tracker.isQuickLog && onAssignQuickLog != null) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.mgmt_name_or_assign)) },
+                        leadingContent = {
+                            Icon(Icons.AutoMirrored.Rounded.Label, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(role = Role.Button) { onAssignQuickLog() },
+                    )
+                }
 
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.mgmt_edit_tracker)) },

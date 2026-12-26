@@ -26,6 +26,9 @@ interface TrackerDao {
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM trackers WHERE isArchived = 0")
     suspend fun getNextSortOrder(): Int
 
+    @Query("SELECT COALESCE(MIN(sortOrder), 1) - 1 FROM trackers WHERE isArchived = 0")
+    suspend fun getTopSortOrder(): Int
+
     @Query("SELECT * FROM trackers WHERE id = :id")
     suspend fun getTrackerById(id: Long): TrackerEntity?
 

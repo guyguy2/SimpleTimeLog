@@ -14,7 +14,7 @@ import com.happypuppy.simpletimelog.data.entity.TrackerEntity
         TrackerEntity::class,
         TimestampRecordEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class SimpleTimeLogDatabase : RoomDatabase() {
@@ -31,6 +31,14 @@ abstract class SimpleTimeLogDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "ALTER TABLE trackers ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE trackers ADD COLUMN isQuickLog INTEGER NOT NULL DEFAULT 0"
                 )
             }
         }

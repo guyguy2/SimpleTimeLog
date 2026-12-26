@@ -12,12 +12,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -25,6 +31,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -69,6 +76,7 @@ fun SwipeTrackersContent(
     onArchive: (Long) -> Unit,
     onOpenOptions: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onAssignQuickLog: (Long) -> Unit = {},
 ) {
     val reducedMotion = LocalReducedMotion.current
     val running = trackers.filter { it.state is TrackerState.Running }
@@ -119,6 +127,11 @@ fun SwipeTrackersContent(
                     onStop = { onStop(tracker.id) },
                     onArchive = { onArchive(tracker.id) },
                     onTap = { onOpenOptions(tracker.id) },
+                    onAssignQuickLog = if (tracker.isQuickLog) {
+                        { onAssignQuickLog(tracker.id) }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -144,6 +157,11 @@ fun SwipeTrackersContent(
                     onStop = { onStop(tracker.id) },
                     onArchive = { onArchive(tracker.id) },
                     onTap = { onOpenOptions(tracker.id) },
+                    onAssignQuickLog = if (tracker.isQuickLog) {
+                        { onAssignQuickLog(tracker.id) }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -162,6 +180,7 @@ fun SwipeableTrackerRow(
     modifier: Modifier = Modifier,
     use24Hour: Boolean = true,
     onTap: (() -> Unit)? = null,
+    onAssignQuickLog: (() -> Unit)? = null,
 ) {
     val isRunning = tracker.state is TrackerState.Running
     val haptics = LocalHapticFeedback.current
@@ -235,6 +254,7 @@ fun SwipeableTrackerRow(
             runningFraction = runningFraction,
             use24Hour = use24Hour,
             onTap = onTap,
+            onAssignQuickLog = onAssignQuickLog,
         )
     }
 }
@@ -293,6 +313,7 @@ fun TrackerRowContent(
     runningFraction: Float,
     use24Hour: Boolean = true,
     onTap: (() -> Unit)? = null,
+    onAssignQuickLog: (() -> Unit)? = null,
 ) {
     val isRunning = tracker.state is TrackerState.Running
 
@@ -402,6 +423,22 @@ fun TrackerRowContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = AppSpacing.xs),
             )
+
+            if (tracker.isQuickLog && onAssignQuickLog != null) {
+                Spacer(modifier = Modifier.height(AppSpacing.sm))
+                FilledTonalButton(
+                    onClick = onAssignQuickLog,
+                    modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Label,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(AppSpacing.sm))
+                    Text(text = stringResource(R.string.action_name_or_assign))
+                }
+            }
         }
     }
 }
