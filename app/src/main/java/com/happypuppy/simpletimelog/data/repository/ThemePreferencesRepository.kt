@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
 import com.happypuppy.simpletimelog.domain.model.TimeFormatPreference
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
-import com.happypuppy.simpletimelog.domain.model.TrackerViewMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -21,7 +20,7 @@ data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val trackerViewMode: TrackerViewMode = TrackerViewMode.CARDS,
+    val soundEffectsEnabled: Boolean = false,
     val sortOrder: TrackerSortOrder = TrackerSortOrder.MANUAL,
     val timeFormat: TimeFormatPreference = TimeFormatPreference.SYSTEM,
 )
@@ -33,7 +32,7 @@ class ThemePreferencesRepository @Inject constructor(
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val dynamicColorKey = booleanPreferencesKey("dynamic_color")
     private val hapticsEnabledKey = booleanPreferencesKey("haptics_enabled")
-    private val trackerViewModeKey = stringPreferencesKey("tracker_view_mode")
+    private val soundEffectsEnabledKey = booleanPreferencesKey("sound_effects_enabled")
     private val sortOrderKey = stringPreferencesKey("sort_order")
     private val timeFormatKey = stringPreferencesKey("time_format")
 
@@ -46,15 +45,15 @@ class ThemePreferencesRepository @Inject constructor(
             }
         }
         .map { prefs ->
-        UserPreferences(
-            themeMode = parseEnum(prefs[themeModeKey], ThemeMode.SYSTEM),
-            dynamicColor = prefs[dynamicColorKey] ?: true,
-            hapticsEnabled = prefs[hapticsEnabledKey] ?: true,
-            trackerViewMode = parseEnum(prefs[trackerViewModeKey], TrackerViewMode.CARDS),
-            sortOrder = parseEnum(prefs[sortOrderKey], TrackerSortOrder.MANUAL),
-            timeFormat = parseEnum(prefs[timeFormatKey], TimeFormatPreference.SYSTEM),
-        )
-    }
+            UserPreferences(
+                themeMode = parseEnum(prefs[themeModeKey], ThemeMode.SYSTEM),
+                dynamicColor = prefs[dynamicColorKey] ?: true,
+                hapticsEnabled = prefs[hapticsEnabledKey] ?: true,
+                soundEffectsEnabled = prefs[soundEffectsEnabledKey] ?: false,
+                sortOrder = parseEnum(prefs[sortOrderKey], TrackerSortOrder.MANUAL),
+                timeFormat = parseEnum(prefs[timeFormatKey], TimeFormatPreference.SYSTEM),
+            )
+        }
 
     val themeMode: Flow<ThemeMode> = userPreferences.map { it.themeMode }
 
@@ -70,8 +69,8 @@ class ThemePreferencesRepository @Inject constructor(
         dataStore.edit { it[hapticsEnabledKey] = enabled }
     }
 
-    suspend fun setTrackerViewMode(mode: TrackerViewMode) {
-        dataStore.edit { it[trackerViewModeKey] = mode.name }
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+        dataStore.edit { it[soundEffectsEnabledKey] = enabled }
     }
 
     suspend fun setSortOrder(order: TrackerSortOrder) {

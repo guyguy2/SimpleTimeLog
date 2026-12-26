@@ -5,8 +5,9 @@ import com.happypuppy.simpletimelog.data.entity.TrackerEntity
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.io.InputStream
 import java.time.Instant
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 data class BackupTrackerRecord(
@@ -34,11 +35,37 @@ data class ImportSummary(
 )
 
 /**
- * Pure offline JSON and RFC 4180 CSV serializer/deserializer for Simple Time Log.
+ * Pure offline JSON backup/restore and CSV export serializer for Simple Time Log.
  */
 object BackupManager {
 
-    private const val BACKUP_SCHEMA_VERSION = 1
+    internal const val BACKUP_SCHEMA_VERSION = 1
+    internal const val MAX_IMPORT_BYTES = 10 * 1024 * 1024 // 10 MiB
+    private const val MIN_VALID_EPOCH_MS = 0L // 1970-01-01T00:00:00Z
+    private const val MAX_VALID_EPOCH_MS = 4_133_980_799_000L // 2100-12-31T23:59:59Z
+    private const val MAX_TRACKER_NAME_LEN = 120
+    private const val MAX_EMOJI_LEN = 16
+    private const val MAX_NOTE_LEN = 2_000
+    private const val MAX_COLOR_HEX_LEN = 16
+
+    /**
+     * Reads UTF-8 text from [input] up to [maxBytes], throwing [IOException] if exceeded.
+     */
+    fun readBoundedUtf8(input: InputStream, maxBytes: Int = MAX_IMPORT_BYTES): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8_192)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw IOException("Backup file exceeds maximum supported size ($maxBytes bytes)")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 
     fun exportToJson(
         trackers: List<TrackerEntity>,
@@ -82,38 +109,59 @@ object BackupManager {
 
     fun parseJson(raw: String): List<BackupTrackerRecord> {
         val root = JSONObject(raw)
+        if (root.has("schemaVersion") && !root.isNull("schemaVersion")) {
+            val version = root.getInt("schemaVersion")
+            if (version < 1 || version > BACKUP_SCHEMA_VERSION) {
+                throw IllegalArgumentException("Unsupported backup schemaVersion: $version")
+            }
+        }
         val trackersArray = root.getJSONArray("trackers")
         val result = mutableListOf<BackupTrackerRecord>()
         for (i in 0 until trackersArray.length()) {
             val obj = trackersArray.getJSONObject(i)
-            val name = obj.optString("name", "").trim()
+            val name = obj.optString("name", "").trim().take(MAX_TRACKER_NAME_LEN)
             if (name.isEmpty()) continue
-            val emoji = if (obj.has("emoji") && !obj.isNull("emoji")) obj.getString("emoji").ifBlank { null } else null
-            val colorHex = if (obj.has("colorHex") && !obj.isNull("colorHex")) obj.getString("colorHex").ifBlank { null } else null
+            val emoji = if (obj.has("emoji") && !obj.isNull("emoji")) {
+                obj.getString("emoji").trim().take(MAX_EMOJI_LEN).ifBlank { null }
+            } else {
+                null
+            }
+            val colorHex = if (obj.has("colorHex") && !obj.isNull("colorHex")) {
+                obj.getString("colorHex").trim().take(MAX_COLOR_HEX_LEN).ifBlank { null }
+            } else {
+                null
+            }
             val mode = parseTrackerMode(obj.optString("mode", TrackerMode.SPAN.name))
             val isArchived = obj.optBoolean("isArchived", false)
-            val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+            val rawCreatedAt = obj.optLong("createdAt", System.currentTimeMillis())
+            val createdAt = rawCreatedAt.coerceIn(MIN_VALID_EPOCH_MS, MAX_VALID_EPOCH_MS)
             val sortOrder = obj.optInt("sortOrder", i)
             val isQuickLog = obj.optBoolean("isQuickLog", false)
             val recordsArray = obj.optJSONArray("records") ?: JSONArray()
             val records = mutableListOf<BackupTimestampEntry>()
             for (j in 0 until recordsArray.length()) {
                 val r = recordsArray.getJSONObject(j)
-                if (!r.has("startTimestamp")) continue
+                if (!r.has("startTimestamp") || r.isNull("startTimestamp")) continue
                 val start = r.getLong("startTimestamp")
-                val end = if (r.has("endTimestamp") && !r.isNull("endTimestamp")) r.getLong("endTimestamp") else null
-                if (end != null && end < start) continue
-                val rawDelta = if (r.has("deltaDurationMs") && !r.isNull("deltaDurationMs")) {
-                    r.getLong("deltaDurationMs")
+                if (start !in MIN_VALID_EPOCH_MS..MAX_VALID_EPOCH_MS) continue
+                val end = if (r.has("endTimestamp") && !r.isNull("endTimestamp")) {
+                    r.getLong("endTimestamp")
                 } else {
                     null
+                }
+                if (end != null && (end !in MIN_VALID_EPOCH_MS..MAX_VALID_EPOCH_MS || end < start)) {
+                    continue
                 }
                 val delta = if (end != null) {
-                    rawDelta?.takeIf { it >= 0L } ?: (end - start).coerceAtLeast(0L)
+                    (end - start).coerceAtLeast(0L)
                 } else {
                     null
                 }
-                val note = if (r.has("note") && !r.isNull("note")) r.getString("note").ifBlank { null } else null
+                val note = if (r.has("note") && !r.isNull("note")) {
+                    r.getString("note").trim().take(MAX_NOTE_LEN).ifBlank { null }
+                } else {
+                    null
+                }
                 records.add(BackupTimestampEntry(start, end, delta, note))
             }
             result.add(
@@ -150,130 +198,37 @@ object BackupManager {
             } ?: ""
             val durationMs = rec.deltaDurationMs?.toString() ?: ""
             val note = rec.note ?: ""
-            sb.append(csvEscape(name)).append(',')
+            sb.append(csvEscape(name, neutralizeFormula = true)).append(',')
                 .append(csvEscape(mode)).append(',')
                 .append(csvEscape(startIso)).append(',')
                 .append(csvEscape(endIso)).append(',')
                 .append(csvEscape(durationMs)).append(',')
-                .appendLine(csvEscape(note))
+                .appendLine(csvEscape(note, neutralizeFormula = true))
         }
         return sb.toString()
     }
 
-    fun parseCsv(raw: String): List<BackupTrackerRecord> {
-        val rows = parseCsvRows(raw)
-        if (rows.isEmpty()) return emptyList()
-        val firstRow = rows.first().map { it.trim().lowercase() }
-        val hasHeader = firstRow.firstOrNull() == "tracker_name"
-        val dataRows = if (hasHeader) rows.drop(1) else rows
-
-        val grouped = linkedMapOf<String, Pair<TrackerMode, MutableList<BackupTimestampEntry>>>()
-        for (cols in dataRows) {
-            if (cols.size < 3) continue
-            val name = cols[0].trim()
-            if (name.isEmpty()) continue
-            val mode = parseTrackerMode(cols.getOrNull(1)?.trim())
-            val startMs = parseTimestampFlexible(cols.getOrNull(2)?.trim()) ?: continue
-            val endMs = parseTimestampFlexible(cols.getOrNull(3)?.trim())
-            if (endMs != null && endMs < startMs) continue
-            val rawDelta = cols.getOrNull(4)?.trim()?.toLongOrNull()
-            val deltaMs = if (endMs != null) {
-                rawDelta?.takeIf { it >= 0L } ?: (endMs - startMs).coerceAtLeast(0L)
-            } else {
-                null
-            }
-            val note = cols.getOrNull(5)?.ifBlank { null }
-
-            val entry = grouped.getOrPut(name) { mode to mutableListOf() }
-            entry.second.add(BackupTimestampEntry(startMs, endMs, deltaMs, note))
-        }
-
-        val now = System.currentTimeMillis()
-        return grouped.entries.mapIndexed { idx, (name, pair) ->
-            BackupTrackerRecord(
-                name = name,
-                emoji = null,
-                colorHex = null,
-                mode = pair.first,
-                isArchived = false,
-                createdAt = now,
-                sortOrder = idx,
-                records = pair.second,
-            )
-        }
-    }
-
-    private fun parseTimestampFlexible(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        raw.toLongOrNull()?.let { return it }
-        return try {
-            Instant.parse(raw).toEpochMilli()
-        } catch (_: Exception) {
-            try {
-                java.time.LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC).toEpochMilli()
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-
-    internal fun csvEscape(value: String): String {
-        val needsQuoting = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        return if (needsQuoting) {
-            "\"${value.replace("\"", "\"\"")}\""
+    internal fun csvEscape(value: String, neutralizeFormula: Boolean = false): String {
+        val safe = if (neutralizeFormula && isSpreadsheetFormulaTrigger(value)) {
+            "'$value"
         } else {
             value
         }
+        val needsQuoting = safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuoting) {
+            "\"${safe.replace("\"", "\"\"")}\""
+        } else {
+            safe
+        }
     }
 
-    internal fun parseCsvRows(input: String): List<List<String>> {
-        val rows = mutableListOf<List<String>>()
-        val currentRow = mutableListOf<String>()
-        val field = StringBuilder()
-        var inQuotes = false
-        var i = 0
-        while (i < input.length) {
-            val c = input[i]
-            if (inQuotes) {
-                if (c == '"') {
-                    if (i + 1 < input.length && input[i + 1] == '"') {
-                        field.append('"')
-                        i++
-                    } else {
-                        inQuotes = false
-                    }
-                } else {
-                    field.append(c)
-                }
-            } else {
-                when (c) {
-                    '"' -> inQuotes = true
-                    ',' -> {
-                        currentRow.add(field.toString())
-                        field.clear()
-                    }
-                    '\r' -> {
-                        if (i + 1 < input.length && input[i + 1] == '\n') i++
-                        currentRow.add(field.toString())
-                        field.clear()
-                        if (currentRow.any { it.isNotBlank() }) rows.add(currentRow.toList())
-                        currentRow.clear()
-                    }
-                    '\n' -> {
-                        currentRow.add(field.toString())
-                        field.clear()
-                        if (currentRow.any { it.isNotBlank() }) rows.add(currentRow.toList())
-                        currentRow.clear()
-                    }
-                    else -> field.append(c)
-                }
-            }
-            i++
+    private fun isSpreadsheetFormulaTrigger(value: String): Boolean {
+        if (value.isEmpty()) return false
+        val first = value.first()
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            return true
         }
-        if (field.isNotEmpty() || currentRow.isNotEmpty()) {
-            currentRow.add(field.toString())
-            if (currentRow.any { it.isNotBlank() }) rows.add(currentRow.toList())
-        }
-        return rows
+        val trimmedFirst = value.trimStart().firstOrNull() ?: return false
+        return trimmedFirst == '=' || trimmedFirst == '+' || trimmedFirst == '-' || trimmedFirst == '@'
     }
 }

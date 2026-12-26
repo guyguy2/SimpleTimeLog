@@ -4,8 +4,10 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.happypuppy.simpletimelog.R
+import com.happypuppy.simpletimelog.audio.SoundCue
 import com.happypuppy.simpletimelog.data.repository.ImportSummary
 import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
+import com.happypuppy.simpletimelog.data.repository.ToggleOutcome
 import com.happypuppy.simpletimelog.data.repository.TrackerRepository
 import com.happypuppy.simpletimelog.data.repository.UserPreferences
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
@@ -210,28 +212,36 @@ class TrackerViewModelTest {
     }
 
     @Test
-    fun toggleTrackerForwardsToRepository() = runTest(testDispatcher) {
-        coEvery { repository.toggleTracker(3L) } returns false
+    fun toggleTrackerForwardsToRepositoryAndEmitsStartCue() = runTest(testDispatcher) {
+        coEvery { repository.toggleTracker(3L) } returns ToggleOutcome.STARTED
         val vm = newViewModel()
-        vm.toggleTracker(3L)
-        advanceUntilIdle()
+        vm.soundCues.test {
+            vm.toggleTracker(3L)
+            advanceUntilIdle()
+            assertEquals(SoundCue.START, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
         coVerify { repository.toggleTracker(3L) }
     }
 
     @Test
-    fun toggleInstantTrackerEmitsStampedSnackbar() = runTest(testDispatcher) {
+    fun toggleInstantTrackerEmitsStampedSnackbarAndStampCue() = runTest(testDispatcher) {
         trackersFlow.value = listOf(tracker(3L, "Water", mode = TrackerMode.INSTANT))
-        coEvery { repository.toggleTracker(3L) } returns true
+        coEvery { repository.toggleTracker(3L) } returns ToggleOutcome.STAMPED
         val vm = newViewModel()
         vm.trackers.test {
             awaitItem()
             awaitItem()
             cancelAndIgnoreRemainingEvents()
         }
-        vm.userMessage.test {
-            vm.toggleTracker(3L)
-            advanceUntilIdle()
-            assertEquals(UiText.StringResource(R.string.msg_stamped, listOf("Water")), awaitItem())
+        vm.soundCues.test {
+            vm.userMessage.test {
+                vm.toggleTracker(3L)
+                advanceUntilIdle()
+                assertEquals(UiText.StringResource(R.string.msg_stamped, listOf("Water")), awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertEquals(SoundCue.STAMP, awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -553,7 +563,43 @@ class TrackerViewModelTest {
             state = TrackerState.Running(Instant.ofEpochMilli(1000L)),
         )
         trackersFlow.value = listOf(runningQuickLog)
-        coEvery { repository.toggleTracker(15L) } returns false
+        coEvery { repository.toggleTracker(15L) } returns ToggleOutcome.STOPPED
+        val vm = newViewModel()
+        vm.trackers.test {
+            awaitItem()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.soundCues.test {
+            vm.snackbarFeedback.test {
+                vm.toggleTracker(15L)
+                advanceUntilIdle()
+                val feedback = awaitItem()
+                assertEquals(
+                    UiText.StringResource(R.string.msg_quick_log_stopped, listOf("Quick log")),
+                    feedback.message,
+                )
+                assertEquals(UiText.StringResource(R.string.action_assign), feedback.resolvedActionLabel)
+                assertNotNull(feedback.resolvedOnAction)
+                feedback.resolvedOnAction?.invoke()
+                assertEquals(15L, vm.assigningQuickLogTrackerId.value)
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertEquals(SoundCue.STOP, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun togglingQuickLogThatActuallyStartedDoesNotEmitStoppedAssignSnackbar() = runTest(testDispatcher) {
+        val staleRunningQuickLog = tracker(
+            id = 15L,
+            name = "Quick log",
+            isQuickLog = true,
+            state = TrackerState.Running(Instant.ofEpochMilli(1000L)),
+        )
+        trackersFlow.value = listOf(staleRunningQuickLog)
+        coEvery { repository.toggleTracker(15L) } returns ToggleOutcome.STARTED
         val vm = newViewModel()
         vm.trackers.test {
             awaitItem()
@@ -563,16 +609,7 @@ class TrackerViewModelTest {
         vm.snackbarFeedback.test {
             vm.toggleTracker(15L)
             advanceUntilIdle()
-            val feedback = awaitItem()
-            assertEquals(
-                UiText.StringResource(R.string.msg_quick_log_stopped, listOf("Quick log")),
-                feedback.message,
-            )
-            assertEquals(UiText.StringResource(R.string.action_assign), feedback.resolvedActionLabel)
-            assertNotNull(feedback.resolvedOnAction)
-            feedback.resolvedOnAction?.invoke()
-            assertEquals(15L, vm.assigningQuickLogTrackerId.value)
-            cancelAndIgnoreRemainingEvents()
+            expectNoEvents()
         }
     }
 

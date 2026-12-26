@@ -6,6 +6,14 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private val formatterCache = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+internal fun cachedFormatter(pattern: String, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    formatterCache.computeIfAbsent(pattern to locale) { (p, l) ->
+        DateTimeFormatter.ofPattern(p, l)
+    }
 
 fun resolveUse24Hour(
     preference: TimeFormatPreference,
@@ -23,8 +31,7 @@ fun formatStartTime(
     locale: Locale = Locale.getDefault(),
 ): String {
     val pattern = if (use24Hour) "HH:mm" else "h:mm a"
-    val formatter = DateTimeFormatter.ofPattern(pattern, locale)
-    return instant.atZone(zone).toLocalTime().format(formatter)
+    return instant.atZone(zone).toLocalTime().format(cachedFormatter(pattern, locale))
 }
 
 fun formatDateTime(
@@ -34,8 +41,7 @@ fun formatDateTime(
     locale: Locale = Locale.getDefault(),
 ): String {
     val pattern = if (use24Hour) "MMM d, HH:mm" else "MMM d, h:mm a"
-    val formatter = DateTimeFormatter.ofPattern(pattern, locale)
-    return instant.atZone(zone).format(formatter)
+    return instant.atZone(zone).format(cachedFormatter(pattern, locale))
 }
 
 /**
@@ -64,7 +70,7 @@ fun formatSpanRange(
     val minuteEnd = formatStartTime(end, zone, use24Hour, locale)
     val timeRange = if (minuteStart == minuteEnd && start != end) {
         val secPattern = if (use24Hour) "HH:mm:ss" else "h:mm:ss a"
-        val secFormatter = DateTimeFormatter.ofPattern(secPattern, locale)
+        val secFormatter = cachedFormatter(secPattern, locale)
         "${startZoned.toLocalTime().format(secFormatter)} - ${endZoned.toLocalTime().format(secFormatter)}"
     } else if (minuteStart == minuteEnd) {
         minuteStart
@@ -75,7 +81,7 @@ fun formatSpanRange(
     return if (startZoned.toLocalDate() == today) {
         timeRange
     } else {
-        val datePrefix = startZoned.format(DateTimeFormatter.ofPattern("MMM d", locale))
+        val datePrefix = startZoned.format(cachedFormatter("MMM d", locale))
         "$datePrefix \u00B7 $timeRange"
     }
 }

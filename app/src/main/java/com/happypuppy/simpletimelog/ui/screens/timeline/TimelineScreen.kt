@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -50,12 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,15 +77,14 @@ import com.happypuppy.simpletimelog.ui.shared.AppEmptyState
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
 import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.cachedFormatter
 import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.util.formatStartTime
 import com.happypuppy.simpletimelog.ui.util.parseColorHex
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 private val SPINE_X = 24.dp
 private val SPINE_WIDTH = 3.dp
@@ -87,10 +93,10 @@ private val NODE_SIZE_SQUARE = 12.dp
 private val CONTENT_START = 56.dp
 
 private fun formatRecentDate(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+    date.format(cachedFormatter("EEE, MMM d"))
 
 private fun formatAbsoluteDate(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()))
+    date.format(cachedFormatter("EEE, MMM d, yyyy"))
 
 private enum class TimelineRange(val days: Long?) {
     ALL(null),
@@ -108,6 +114,8 @@ fun TimelineScreen(
 ) {
     val dayGroups by viewModel.timelineEvents.collectAsStateWithLifecycle()
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val hasLoadedTrackers by viewModel.hasLoadedTrackers.collectAsStateWithLifecycle()
+    val hasLoadedTimeline by viewModel.hasLoadedTimeline.collectAsStateWithLifecycle()
     val today by viewModel.currentDate.collectAsStateWithLifecycle()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingRecordId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -121,15 +129,17 @@ fun TimelineScreen(
         }
     }
 
-    // W1-O2: prune stale filter/edit IDs inside LaunchedEffect instead of composition.
+    // W1-O2 / F-16: prune stale filter/edit IDs only after Room has delivered initial data.
     val activeTrackerIds = remember(trackers) { trackers.map { it.id }.toSet() }
-    LaunchedEffect(activeTrackerIds, filterTrackerIds) {
+    LaunchedEffect(hasLoadedTrackers, activeTrackerIds, filterTrackerIds) {
+        if (!hasLoadedTrackers) return@LaunchedEffect
         val pruned = filterTrackerIds.filter { it in activeTrackerIds }.toSet()
         if (pruned != filterTrackerIds) filterTrackerIds = pruned
     }
 
     val allEventsFlat = remember(dayGroups) { dayGroups.flatMap { it.events } }
-    LaunchedEffect(allEventsFlat, editingRecordId) {
+    LaunchedEffect(hasLoadedTimeline, allEventsFlat, editingRecordId) {
+        if (!hasLoadedTimeline) return@LaunchedEffect
         if (editingRecordId != null && allEventsFlat.none { it.record.id == editingRecordId }) {
             editingRecordId = null
         }
@@ -202,7 +212,9 @@ fun TimelineScreen(
                 when {
                     dayGroups.isEmpty() -> {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center,
                         ) {
                             AppEmptyState(
@@ -294,8 +306,11 @@ private fun TimelineContent(
 ) {
     val spineColor = MaterialTheme.colorScheme.outlineVariant
     val reducedMotion = LocalReducedMotion.current
-    val runningAlpha = if (reducedMotion) {
-        1f
+    val hasRunning = remember(dayGroups) {
+        dayGroups.any { group -> group.events.any { it.record.isRunning } }
+    }
+    val runningAlphaState = if (reducedMotion || !hasRunning) {
+        null
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "running_pulse")
         infiniteTransition.animateFloat(
@@ -306,7 +321,10 @@ private fun TimelineContent(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "running_alpha",
-        ).value
+        )
+    }
+    val runningAlphaProvider: () -> Float = remember(runningAlphaState) {
+        { runningAlphaState?.value ?: 1f }
     }
 
     LazyColumn(
@@ -392,7 +410,7 @@ private fun TimelineContent(
                     TimelineEventRow(
                         event = event,
                         spineColor = spineColor,
-                        runningAlpha = runningAlpha,
+                        runningAlphaProvider = runningAlphaProvider,
                         use24Hour = use24Hour,
                         onClick = { onRowTap(event) },
                     )
@@ -483,6 +501,7 @@ private fun DayHeader(
             text = headerLabel,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
         )
     }
 }
@@ -491,7 +510,7 @@ private fun DayHeader(
 private fun TimelineEventRow(
     event: TimelineEvent,
     spineColor: Color,
-    runningAlpha: Float,
+    runningAlphaProvider: () -> Float,
     use24Hour: Boolean,
     onClick: () -> Unit,
 ) {
@@ -536,7 +555,7 @@ private fun TimelineEventRow(
         EventContent(
             event = event,
             isRunning = isRunning,
-            runningAlpha = runningAlpha,
+            runningAlphaProvider = runningAlphaProvider,
             zone = zone,
             use24Hour = use24Hour,
         )
@@ -547,7 +566,7 @@ private fun TimelineEventRow(
 private fun EventContent(
     event: TimelineEvent,
     isRunning: Boolean,
-    runningAlpha: Float,
+    runningAlphaProvider: () -> Float,
     zone: ZoneId,
     use24Hour: Boolean,
 ) {
@@ -569,7 +588,7 @@ private fun EventContent(
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -580,26 +599,36 @@ private fun EventContent(
                     Text(
                         text = event.trackerEmoji,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(end = AppSpacing.sm),
+                        modifier = Modifier
+                            .padding(end = AppSpacing.sm)
+                            .clearAndSetSemantics {},
                     )
                 }
                 Text(
                     text = event.trackerName,
                     style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
             when {
                 isRunning -> {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = runningAlpha),
-                        shape = MaterialTheme.shapes.small,
+                    val badgeContainer = MaterialTheme.colorScheme.primaryContainer
+                    Box(
+                        modifier = Modifier
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = badgeContainer.copy(alpha = runningAlphaProvider()),
+                                    cornerRadius = CornerRadius(8.dp.toPx()),
+                                )
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.state_running),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
                 }

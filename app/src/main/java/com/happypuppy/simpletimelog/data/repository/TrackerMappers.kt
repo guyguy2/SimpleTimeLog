@@ -124,7 +124,7 @@ object TrackerStatsCalculator {
         val medianMs = if (sorted.size % 2 == 1) {
             sorted[mid]
         } else {
-            (sorted[mid - 1] + sorted[mid]) / 2L
+            sorted[mid - 1] + (sorted[mid] - sorted[mid - 1]) / 2L
         }
         return medianMs.milliseconds
     }

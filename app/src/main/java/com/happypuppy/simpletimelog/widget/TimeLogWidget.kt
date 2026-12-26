@@ -103,16 +103,19 @@ class TimeLogWidget : GlanceAppWidget() {
             }
         }
 
+        val trackersFlow = trackerRepository?.getAllTrackers()
+        val prefsFlow = prefsRepository?.userPreferences
+
         provideContent {
             val liveTrackers by (
-                trackerRepository?.getAllTrackers()
+                trackersFlow
                     ?.collectAsState(initial = initialTrackers)
                     ?: androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(initialTrackers)
                     }
                 )
             val prefs by (
-                prefsRepository?.userPreferences
+                prefsFlow
                     ?.collectAsState(initial = initialPrefs)
                     ?: androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(initialPrefs)

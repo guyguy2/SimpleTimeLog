@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.happypuppy.simpletimelog.ui.screens.cards.TRACKER_COLOR_OPTIONS
 import com.happypuppy.simpletimelog.ui.screens.cards.colorChipCheckTint
+import com.happypuppy.simpletimelog.ui.util.contrastTintFor
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -73,6 +74,31 @@ class ThemeContrastTest {
                     ratio >= 4.5,
                 )
             }
+        }
+    }
+
+    @Test
+    fun contrastTintForMeetsWcagAaOnAllBarColorsAndThemePrimaries() {
+        val colors = TRACKER_COLOR_OPTIONS.mapNotNull { (hex, _) ->
+            hex?.let {
+                val rgb = it.removePrefix("#").toLong(16)
+                it to Color(
+                    red = ((rgb shr 16) and 0xFF).toInt(),
+                    green = ((rgb shr 8) and 0xFF).toInt(),
+                    blue = (rgb and 0xFF).toInt(),
+                )
+            }
+        } + listOf(
+            "LightPrimary" to LightColorScheme.primary,
+            "DarkPrimary" to DarkColorScheme.primary,
+        )
+        colors.forEach { (label, bg) ->
+            val ink = contrastTintFor(bg)
+            val ratio = contrastRatio(ink, bg)
+            assertTrue(
+                "contrastTintFor($label) contrast ratio was %.2f (< 4.5:1)".format(ratio),
+                ratio >= 4.5,
+            )
         }
     }
 }

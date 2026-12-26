@@ -7,17 +7,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -33,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -41,17 +47,16 @@ import com.happypuppy.simpletimelog.domain.model.TimestampRecord
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.cachedFormatter
 import com.happypuppy.simpletimelog.ui.util.formatStartTime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private fun formatDateLabel(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
+    date.format(cachedFormatter("MMM d, yyyy"))
 
 internal fun buildEditedInstant(
     epochDay: Long,
@@ -110,6 +115,11 @@ fun RecordEditorDialog(
     val endInstant = buildEditedInstant(endEpochDay, endHour, endMinute, endSecond, endNano, zone)
 
     val isInvalidRange = includeEndTime && endInstant.isBefore(startInstant)
+    val isLargeFont = LocalDensity.current.fontScale >= 1.5f
+    val startDateText = remember(startEpochDay) { formatDateLabel(LocalDate.ofEpochDay(startEpochDay)) }
+    val startTimeText = remember(startInstant, zone, use24Hour) { formatStartTime(startInstant, zone, use24Hour) }
+    val endDateText = remember(endEpochDay) { formatDateLabel(LocalDate.ofEpochDay(endEpochDay)) }
+    val endTimeText = remember(endInstant, zone, use24Hour) { formatStartTime(endInstant, zone, use24Hour) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -127,31 +137,61 @@ fun RecordEditorDialog(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                ) {
-                    OutlinedButton(
-                        onClick = { activePicker = PICKER_START_DATE },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = AppSpacing.minTouchTarget),
+                if (isLargeFont) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
                     ) {
-                        Text(
-                            text = formatDateLabel(LocalDate.ofEpochDay(startEpochDay)),
-                            style = MaterialTheme.typography.bodyMedium.tabular(),
-                        )
+                        OutlinedButton(
+                            onClick = { activePicker = PICKER_START_DATE },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = AppSpacing.minTouchTarget),
+                        ) {
+                            Text(
+                                text = startDateText,
+                                style = MaterialTheme.typography.bodyMedium.tabular(),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { activePicker = PICKER_START_TIME },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = AppSpacing.minTouchTarget),
+                        ) {
+                            Text(
+                                text = startTimeText,
+                                style = MaterialTheme.typography.bodyMedium.tabular(),
+                            )
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { activePicker = PICKER_START_TIME },
-                        modifier = Modifier
-                            .weight(0.8f)
-                            .heightIn(min = AppSpacing.minTouchTarget),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                     ) {
-                        Text(
-                            text = formatStartTime(startInstant, zone, use24Hour),
-                            style = MaterialTheme.typography.bodyMedium.tabular(),
-                        )
+                        OutlinedButton(
+                            onClick = { activePicker = PICKER_START_DATE },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = AppSpacing.minTouchTarget),
+                        ) {
+                            Text(
+                                text = startDateText,
+                                style = MaterialTheme.typography.bodyMedium.tabular(),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { activePicker = PICKER_START_TIME },
+                            modifier = Modifier
+                                .weight(0.8f)
+                                .heightIn(min = AppSpacing.minTouchTarget),
+                        ) {
+                            Text(
+                                text = startTimeText,
+                                style = MaterialTheme.typography.bodyMedium.tabular(),
+                            )
+                        }
                     }
                 }
 
@@ -173,7 +213,21 @@ fun RecordEditorDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        Switch(checked = includeEndTime, onCheckedChange = null)
+                        Switch(
+                            checked = includeEndTime,
+                            onCheckedChange = null,
+                            thumbContent = if (includeEndTime) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
 
@@ -183,31 +237,61 @@ fun RecordEditorDialog(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                    ) {
-                        OutlinedButton(
-                            onClick = { activePicker = PICKER_END_DATE },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = AppSpacing.minTouchTarget),
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
                         ) {
-                            Text(
-                                text = formatDateLabel(LocalDate.ofEpochDay(endEpochDay)),
-                                style = MaterialTheme.typography.bodyMedium.tabular(),
-                            )
+                            OutlinedButton(
+                                onClick = { activePicker = PICKER_END_DATE },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = AppSpacing.minTouchTarget),
+                            ) {
+                                Text(
+                                    text = endDateText,
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { activePicker = PICKER_END_TIME },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = AppSpacing.minTouchTarget),
+                            ) {
+                                Text(
+                                    text = endTimeText,
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                )
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { activePicker = PICKER_END_TIME },
-                            modifier = Modifier
-                                .weight(0.8f)
-                                .heightIn(min = AppSpacing.minTouchTarget),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                         ) {
-                            Text(
-                                text = formatStartTime(endInstant, zone, use24Hour),
-                                style = MaterialTheme.typography.bodyMedium.tabular(),
-                            )
+                            OutlinedButton(
+                                onClick = { activePicker = PICKER_END_DATE },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = AppSpacing.minTouchTarget),
+                            ) {
+                                Text(
+                                    text = endDateText,
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { activePicker = PICKER_END_TIME },
+                                modifier = Modifier
+                                    .weight(0.8f)
+                                    .heightIn(min = AppSpacing.minTouchTarget),
+                            ) {
+                                Text(
+                                    text = endTimeText,
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                )
+                            }
                         }
                     }
                 }
@@ -308,7 +392,10 @@ fun RecordEditorDialog(
                     )
                 },
                 text = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    ) {
                         Spacer(modifier = Modifier.height(AppSpacing.xs))
                         TimePicker(state = timePickerState)
                     }

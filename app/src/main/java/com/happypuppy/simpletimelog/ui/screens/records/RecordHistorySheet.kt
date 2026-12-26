@@ -36,7 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.happypuppy.simpletimelog.R
@@ -93,6 +96,7 @@ fun RecordHistorySheet(
                     Text(
                         text = tracker.emoji,
                         style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -130,7 +134,9 @@ fun RecordHistorySheet(
                     subtitle = stringResource(R.string.history_empty_subtitle),
                     primaryActionLabel = stringResource(R.string.mgmt_log_manual),
                     onPrimaryAction = { showAddManualDialog = true },
-                    modifier = Modifier.padding(vertical = AppSpacing.lg),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = AppSpacing.lg),
                 )
             } else {
                 LazyColumn(

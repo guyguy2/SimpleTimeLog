@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +45,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -73,13 +73,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,9 +100,11 @@ import com.happypuppy.simpletimelog.ui.components.formatDuration
 import com.happypuppy.simpletimelog.ui.screens.cards.AddTrackerDialog
 import com.happypuppy.simpletimelog.ui.shared.AppEmptyState
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
+import com.happypuppy.simpletimelog.ui.shared.LocalHapticsEnabled
 import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
 import com.happypuppy.simpletimelog.ui.shared.darkModeCardBorder
 import com.happypuppy.simpletimelog.ui.theme.tabular
+import com.happypuppy.simpletimelog.ui.util.contrastTintFor
 import com.happypuppy.simpletimelog.ui.util.parseColorHex
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
 import java.time.Instant
@@ -121,13 +127,18 @@ fun InsightsScreen(
     var customEndEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var showCustomRangePicker by rememberSaveable { mutableStateOf(false) }
 
-    val totalRecords = trackers.sumOf { it.totalRecords }
-    val todayRecords = trackers.sumOf { it.todayRecords }
-    val averages = trackers.mapNotNull { it.averageDelta }
-    val overallAverage = if (averages.isNotEmpty()) {
-        averages.reduce { acc, duration -> acc + duration } / averages.size
-    } else {
-        null
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+
+    val totalRecords = remember(trackers) { trackers.sumOf { it.totalRecords } }
+    val todayRecords = remember(trackers) { trackers.sumOf { it.todayRecords } }
+    val overallAverage = remember(trackers) {
+        val averages = trackers.mapNotNull { it.averageDelta }
+        if (averages.isNotEmpty()) {
+            averages.reduce { acc, duration -> acc + duration } / averages.size
+        } else {
+            null
+        }
     }
 
     val overallStreak = remember(timelineEvents, today) {
@@ -195,6 +206,15 @@ fun InsightsScreen(
             }
         }
     }
+
+    val trackersForChart = remember(trackers, rangedCounts) {
+        if (rangedCounts == null) {
+            trackers.filter { it.totalRecords > 0 }
+        } else {
+            trackers.filter { (rangedCounts[it.id] ?: 0) > 0 }
+        }
+    }
+    val hasAnyRecords = remember(trackers) { trackers.any { it.totalRecords > 0 } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -268,7 +288,8 @@ fun InsightsScreen(
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                text = overallAverage?.let { formatDuration(it) } ?: "-",
+                                text = overallAverage?.let { formatDuration(it) }
+                                    ?: stringResource(R.string.insights_no_value),
                                 style = MaterialTheme.typography.titleLarge.tabular(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -294,12 +315,7 @@ fun InsightsScreen(
                     }
                 }
 
-                val trackersForChart = if (rangedCounts == null) {
-                    trackers.filter { it.totalRecords > 0 }
-                } else {
-                    trackers.filter { (rangedCounts[it.id] ?: 0) > 0 }
-                }
-                if (trackers.any { it.totalRecords > 0 }) {
+                if (hasAnyRecords) {
                     item(key = "dashboard_range_selector") {
                         DashboardRangeSelector(
                             selected = chartRange,
@@ -343,7 +359,9 @@ fun InsightsScreen(
                     Text(
                         text = stringResource(R.string.insights_trackers_heading),
                         style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(top = AppSpacing.xs),
+                        modifier = Modifier
+                            .padding(top = AppSpacing.xs)
+                            .semantics { heading() },
                     )
                 }
 
@@ -356,7 +374,12 @@ fun InsightsScreen(
                             subtitle = stringResource(R.string.trackers_empty_subtitle),
                             primaryActionLabel = stringResource(R.string.action_quick_start),
                             primaryActionIcon = Icons.Rounded.PlayArrow,
-                            onPrimaryAction = { viewModel.quickStart(quickLogDefaultName) },
+                            onPrimaryAction = {
+                                if (hapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                viewModel.quickStart(quickLogDefaultName)
+                            },
                             secondaryActionLabel = stringResource(R.string.action_create_tracker),
                             onSecondaryAction = { showAddDialog = true },
                             modifier = Modifier.padding(vertical = AppSpacing.xl),
@@ -493,8 +516,15 @@ fun ActivityBarChart(
     rangedCounts: Map<Long, Int>? = null,
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val countStyle = MaterialTheme.typography.labelSmall.tabular()
     val countFor: (Tracker) -> Int = { t -> rangedCounts?.get(t.id) ?: t.totalRecords }
-    val maxRecords = trackers.maxOf(countFor).coerceAtLeast(1)
+    val maxRecords = remember(trackers, rangedCounts) {
+        trackers.maxOf { t -> rangedCounts?.get(t.id) ?: t.totalRecords }.coerceAtLeast(1)
+    }
 
     var animationTriggered by remember { mutableStateOf(reducedMotion) }
     LaunchedEffect(Unit) { animationTriggered = true }
@@ -514,6 +544,7 @@ fun ActivityBarChart(
             Text(
                 text = stringResource(R.string.insights_activity_title),
                 style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
             )
 
             trackers.forEach { tracker ->
@@ -527,14 +558,28 @@ fun ActivityBarChart(
                         label = "bar_${tracker.id}",
                     )
 
-                    val barColor = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary
-                    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-                    val textMeasurer = rememberTextMeasurer()
-                    val countStyle = MaterialTheme.typography.labelSmall.tabular()
+                    val barColor = remember(tracker.colorHex, primaryColor) {
+                        parseColorHex(tracker.colorHex) ?: primaryColor
+                    }
+                    val onBarColor = remember(barColor) { contrastTintFor(barColor) }
+                    val measuredText = remember(rowCount, countStyle, textMeasurer) {
+                        textMeasurer.measure(
+                            text = rowCount.toString(),
+                            style = countStyle,
+                        )
+                    }
+                    val barHeight = with(density) {
+                        maxOf(24.dp, measuredText.size.height.toDp() + 6.dp)
+                    }
+                    val barRowCd = stringResource(R.string.insights_bar_row_cd, tracker.name, rowCount)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = barRowCd
+                            },
                     ) {
                         Text(
                             text = buildString {
@@ -553,7 +598,8 @@ fun ActivityBarChart(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(24.dp),
+                                .heightIn(min = barHeight)
+                                .height(barHeight),
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val barWidth = size.width * animatedFraction
@@ -564,11 +610,6 @@ fun ActivityBarChart(
                                     cornerRadius = CornerRadius(4.dp.toPx()),
                                 )
 
-                                val countText = rowCount.toString()
-                                val measuredText = textMeasurer.measure(
-                                    text = countText,
-                                    style = countStyle,
-                                )
                                 val padPx = 6.dp.toPx()
                                 val textY = (size.height - measuredText.size.height) / 2f
                                 val outsideTextX = barWidth + padPx
@@ -582,7 +623,6 @@ fun ActivityBarChart(
                                     )
                                 } else {
                                     val insideTextX = barWidth - measuredText.size.width - padPx
-                                    val onBarColor = if (barColor.luminance() > 0.5f) Color.Black else Color.White
                                     drawText(
                                         textLayoutResult = measuredText,
                                         color = onBarColor,
@@ -632,45 +672,43 @@ private fun ExpandableTrackerRow(
     }
 
     val reducedMotion = LocalReducedMotion.current
-    ElevatedCard(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (reducedMotion) Modifier else Modifier.animateContentSize()),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = darkModeCardBorder(),
+        tonalElevation = 1.dp,
+        shadowElevation = 1.dp,
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.large,
-            border = darkModeCardBorder(),
-        ) {
-            Column {
-                Row(
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onToggleExpand)
+                    .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button, onClick = onToggleExpand)
-                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(
-                                color = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary,
-                                shape = CircleShape,
-                            ),
-                    )
-                    Spacer(modifier = Modifier.width(AppSpacing.md))
+                        .size(10.dp)
+                        .background(
+                            color = parseColorHex(tracker.colorHex) ?: MaterialTheme.colorScheme.primary,
+                            shape = CircleShape,
+                        ),
+                )
+                Spacer(modifier = Modifier.width(AppSpacing.md))
 
-                    if (tracker.emoji != null) {
-                        Text(
-                            text = tracker.emoji,
-                            style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.padding(end = AppSpacing.md),
-                        )
-                    }
+                if (tracker.emoji != null) {
+                    Text(
+                        text = tracker.emoji,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier
+                            .padding(end = AppSpacing.md)
+                            .clearAndSetSemantics {},
+                    )
+                }
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -871,7 +909,6 @@ private fun ExpandableTrackerRow(
             }
         }
     }
-}
 
 @Composable
 private fun StatDetailRow(label: String, value: String) {

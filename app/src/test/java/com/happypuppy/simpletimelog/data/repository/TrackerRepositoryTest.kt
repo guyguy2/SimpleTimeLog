@@ -92,11 +92,67 @@ class TrackerRepositoryTest {
             dayFlow = MutableStateFlow(LocalDate.parse("2026-12-25")),
         )
 
-        val wasInstant = repo.toggleTracker(5L)
-        assertTrue(wasInstant)
+        val outcome = repo.toggleTracker(5L)
+        assertEquals(ToggleOutcome.STAMPED, outcome)
         assertEquals(now, insertedSlot.captured.startTimestamp)
         assertEquals(now, insertedSlot.captured.endTimestamp)
         assertEquals(0L, insertedSlot.captured.deltaDurationMs)
+    }
+
+    @Test
+    fun toggleAndStartIgnoreMissingOrArchivedTrackers() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        coEvery { trackerDao.getTrackerById(100L) } returns null
+        coEvery { trackerDao.getTrackerById(101L) } returns TrackerEntity(
+            id = 101L,
+            name = "Archived",
+            isArchived = true,
+        )
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 10_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        assertEquals(ToggleOutcome.NO_OP, repo.toggleTracker(100L))
+        assertEquals(ToggleOutcome.NO_OP, repo.toggleTracker(101L))
+        assertEquals(-1L, repo.startTracker(100L))
+        assertEquals(-1L, repo.startTracker(101L))
+        assertEquals(-1L, repo.logInstantStamp(101L))
+        coVerify(exactly = 0) { recordDao.insertRecord(any()) }
+    }
+
+    @Test
+    fun updateRecordDoesNotReopenAlreadyStoppedRecord() = runTest {
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val existing = TimestampRecordEntity(
+            id = 9L,
+            trackerId = 1L,
+            startTimestamp = 1_000L,
+            endTimestamp = 5_000L,
+            deltaDurationMs = 4_000L,
+            note = null,
+        )
+        coEvery { recordDao.getRecordById(9L) } returns existing
+        val updatedSlot = slot<TimestampRecordEntity>()
+        coEvery { recordDao.updateRecord(capture(updatedSlot)) } returns Unit
+
+        val repo = TrackerRepository(
+            trackerDao = mockk(relaxed = true),
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 0L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        repo.updateRecord(9L, startTimestampMs = 2_000L, endTimestampMs = null, note = "edited")
+        assertEquals(5_000L, updatedSlot.captured.endTimestamp)
+        assertEquals(3_000L, updatedSlot.captured.deltaDurationMs)
+        assertEquals("edited", updatedSlot.captured.note)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -433,5 +489,68 @@ class TrackerRepositoryTest {
         coVerify { recordDao.stopRunningForTracker(10L, now) }
         coVerify { recordDao.reassignRecords(10L, 2L) }
         coVerify { trackerDao.deleteTracker(source) }
+    }
+
+    @Test
+    fun assignQuickLogRejectsArchivedTargetTracker() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        coEvery { trackerDao.getTrackerById(10L) } returns TrackerEntity(id = 10L, name = "Quick log", isQuickLog = true)
+        coEvery { trackerDao.getTrackerById(3L) } returns TrackerEntity(id = 3L, name = "Old", isArchived = true)
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 10_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val result = repo.assignQuickLogToTracker(10L, 3L)
+        assertEquals(null, result)
+        coVerify(exactly = 0) { recordDao.reassignRecords(any(), any()) }
+    }
+
+    @Test
+    fun importParsedTrackersClosesOpenRunningRecordOnArchivedTracker() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        coEvery { trackerDao.getAllTrackersSnapshot() } returns emptyList()
+        coEvery { recordDao.getAllRecordsSnapshot() } returns emptyList()
+        coEvery { trackerDao.insertTracker(any()) } returns 50L
+        val insertedSlot = slot<List<TimestampRecordEntity>>()
+        coEvery { recordDao.insertRecords(capture(insertedSlot)) } returns listOf(1L)
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 500_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val parsed = listOf(
+            BackupTrackerRecord(
+                name = "Old Habit",
+                emoji = null,
+                colorHex = null,
+                mode = TrackerMode.SPAN,
+                isArchived = true,
+                createdAt = 100_000L,
+                sortOrder = 0,
+                records = listOf(
+                    BackupTimestampEntry(
+                        startTimestamp = 200_000L,
+                        endTimestamp = null,
+                        deltaDurationMs = null,
+                        note = null,
+                    ),
+                ),
+            ),
+        )
+
+        repo.importParsedTrackers(parsed)
+        assertEquals(200_000L, insertedSlot.captured.single().endTimestamp)
+        assertEquals(0L, insertedSlot.captured.single().deltaDurationMs)
     }
 }

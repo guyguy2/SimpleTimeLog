@@ -1,12 +1,20 @@
 package com.happypuppy.simpletimelog
 
-import android.app.Activity
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,10 +56,10 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,11 +67,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -75,6 +82,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.window.core.layout.WindowSizeClass
+import com.happypuppy.simpletimelog.audio.SoundEffectsPlayer
+import com.happypuppy.simpletimelog.audio.SoundPlayer
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
 import com.happypuppy.simpletimelog.domain.model.TrackerState
 import com.happypuppy.simpletimelog.ui.screens.cards.QuickLogAssignSheet
@@ -86,20 +95,27 @@ import com.happypuppy.simpletimelog.ui.screens.settings.SettingsScreen
 import com.happypuppy.simpletimelog.ui.screens.timeline.TimelineScreen
 import com.happypuppy.simpletimelog.ui.shared.AppConfirmationDialog
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
+import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
+import com.happypuppy.simpletimelog.ui.shared.MotionTokens
 import com.happypuppy.simpletimelog.ui.theme.SimpleTimeLogTheme
 import com.happypuppy.simpletimelog.ui.theme.tabular
 import com.happypuppy.simpletimelog.ui.util.resolveUse24Hour
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var soundEffectsPlayer: SoundEffectsPlayer
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            SimpleTimeLogApp()
+            SimpleTimeLogApp(soundPlayer = soundEffectsPlayer)
         }
     }
 }
@@ -125,7 +141,9 @@ private val NAV_TABS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SimpleTimeLogApp() {
+fun SimpleTimeLogApp(
+    soundPlayer: SoundPlayer? = null,
+) {
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = currentBackStackEntry?.destination?.route
@@ -135,6 +153,7 @@ fun SimpleTimeLogApp() {
     val viewModel: TrackerViewModel = hiltViewModel()
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val hasLoadedTrackers by viewModel.hasLoadedTrackers.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
     val assigningQuickLogTrackerId by viewModel.assigningQuickLogTrackerId.collectAsStateWithLifecycle()
     val selectionMode = selectedIds.isNotEmpty() && currentDestination == ROUTE_TRACKERS
@@ -158,7 +177,6 @@ fun SimpleTimeLogApp() {
         resolveUse24Hour(prefs.timeFormat, systemIs24Hour)
     }
 
-    // W1-O1: re-check day boundary and system 24h clock on every ON_RESUME.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -184,13 +202,32 @@ fun SimpleTimeLogApp() {
         viewModel.clearSelection()
     }
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+    DisposableEffect(context, darkTheme) {
+        val activity = context as? ComponentActivity
+        if (activity != null) {
+            val statusBarStyle = if (darkTheme) {
+                SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            }
+            val navigationBarStyle = if (darkTheme) {
+                SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            }
+            activity.enableEdgeToEdge(
+                statusBarStyle = statusBarStyle,
+                navigationBarStyle = navigationBarStyle,
+            )
+        }
+        onDispose {}
+    }
+
+    val currentSoundEnabled by rememberUpdatedState(prefs.soundEffectsEnabled)
+    LaunchedEffect(viewModel, soundPlayer) {
+        if (soundPlayer != null) {
+            viewModel.soundCues.collect { cue ->
+                soundPlayer.play(cue, currentSoundEnabled)
             }
         }
     }
@@ -211,8 +248,10 @@ fun SimpleTimeLogApp() {
         }
     }
 
-    LaunchedEffect(trackers, assigningQuickLogTrackerId) {
-        if (assigningQuickLogTrackerId != null && trackers.none { it.id == assigningQuickLogTrackerId }) {
+    LaunchedEffect(hasLoadedTrackers, trackers, assigningQuickLogTrackerId) {
+        if (hasLoadedTrackers && assigningQuickLogTrackerId != null &&
+            trackers.none { it.id == assigningQuickLogTrackerId }
+        ) {
             viewModel.dismissQuickLogAssign()
         }
     }
@@ -223,8 +262,8 @@ fun SimpleTimeLogApp() {
         }
     }
 
-    val runningCount = trackers.count { it.state is TrackerState.Running }
-    val todayCount = trackers.sumOf { it.todayRecords }
+    val runningCount = remember(trackers) { trackers.count { it.state is TrackerState.Running } }
+    val todayCount = remember(trackers) { trackers.sumOf { it.todayRecords } }
     val supportsSearch = currentDestination == ROUTE_TRACKERS || currentDestination == ROUTE_TIMELINE
 
     SimpleTimeLogTheme(
@@ -232,6 +271,20 @@ fun SimpleTimeLogApp() {
         dynamicColor = prefs.dynamicColor,
         hapticsEnabled = prefs.hapticsEnabled,
     ) {
+        val reducedMotion = LocalReducedMotion.current
+        val tabEnter = if (reducedMotion) EnterTransition.None else fadeIn(tween(MotionTokens.TAB_FADE_MS))
+        val tabExit = if (reducedMotion) ExitTransition.None else fadeOut(tween(MotionTokens.TAB_FADE_MS))
+        val subScreenEnter = if (reducedMotion) {
+            EnterTransition.None
+        } else {
+            slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(180))
+        }
+        val subScreenExit = if (reducedMotion) {
+            ExitTransition.None
+        } else {
+            slideOutHorizontally(tween(200)) { it / 4 } + fadeOut(tween(160))
+        }
+
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.surface,
@@ -250,7 +303,11 @@ fun SimpleTimeLogApp() {
                     if (selectionMode) {
                         TopAppBar(
                             title = {
-                                Text(stringResource(R.string.selection_count, selectedIds.size))
+                                Text(
+                                    text = stringResource(R.string.selection_count, selectedIds.size),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             },
                             navigationIcon = {
                                 IconButton(
@@ -305,12 +362,18 @@ fun SimpleTimeLogApp() {
                                     Text(
                                         text = stringResource(R.string.app_name),
                                         style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        text = stringResource(R.string.app_bar_subtitle, runningCount, todayCount),
-                                        style = MaterialTheme.typography.labelMedium.tabular(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    if (trackers.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.app_bar_subtitle, runningCount, todayCount),
+                                            style = MaterialTheme.typography.labelMedium.tabular(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             },
                             actions = {
@@ -362,7 +425,7 @@ fun SimpleTimeLogApp() {
                                 icon = {
                                     Icon(
                                         imageVector = tab.icon,
-                                        contentDescription = stringResource(R.string.nav_tab_cd, label),
+                                        contentDescription = null,
                                     )
                                 },
                                 label = { Text(label) },
@@ -398,7 +461,7 @@ fun SimpleTimeLogApp() {
                                     icon = {
                                         Icon(
                                             imageVector = tab.icon,
-                                            contentDescription = stringResource(R.string.nav_tab_cd, label),
+                                            contentDescription = null,
                                         )
                                     },
                                     label = { Text(label) },
@@ -418,6 +481,10 @@ fun SimpleTimeLogApp() {
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_TRACKERS,
+                    enterTransition = { tabEnter },
+                    exitTransition = { tabExit },
+                    popEnterTransition = { tabEnter },
+                    popExitTransition = { tabExit },
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     composable(ROUTE_TRACKERS) {
@@ -439,21 +506,40 @@ fun SimpleTimeLogApp() {
                     composable(ROUTE_INSIGHTS) {
                         InsightsScreen(viewModel = viewModel)
                     }
-                    composable(ROUTE_SETTINGS) {
+                    composable(
+                        route = ROUTE_SETTINGS,
+                        enterTransition = { subScreenEnter },
+                        exitTransition = { tabExit },
+                        popEnterTransition = { tabEnter },
+                        popExitTransition = { subScreenExit },
+                    ) {
                         SettingsScreen(
                             viewModel = viewModel,
+                            onPreviewSound = { soundPlayer?.playPreview() },
                             onNavigateBack = { navController.popBackStack() },
                             onNavigateToArchived = { navController.navigate(ROUTE_ARCHIVED) },
                             onNavigateToAbout = { navController.navigate(ROUTE_ABOUT) },
                         )
                     }
-                    composable(ROUTE_ARCHIVED) {
+                    composable(
+                        route = ROUTE_ARCHIVED,
+                        enterTransition = { subScreenEnter },
+                        exitTransition = { tabExit },
+                        popEnterTransition = { tabEnter },
+                        popExitTransition = { subScreenExit },
+                    ) {
                         ArchivedTrackersScreen(
                             viewModel = viewModel,
                             onNavigateBack = { navController.popBackStack() },
                         )
                     }
-                    composable(ROUTE_ABOUT) {
+                    composable(
+                        route = ROUTE_ABOUT,
+                        enterTransition = { subScreenEnter },
+                        exitTransition = { tabExit },
+                        popEnterTransition = { tabEnter },
+                        popExitTransition = { subScreenExit },
+                    ) {
                         AppAboutScreen(
                             onNavigateBack = { navController.popBackStack() },
                         )

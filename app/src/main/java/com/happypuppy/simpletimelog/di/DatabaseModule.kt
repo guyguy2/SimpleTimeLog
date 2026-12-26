@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import com.happypuppy.simpletimelog.data.dao.TimestampRecordDao
 import com.happypuppy.simpletimelog.data.dao.TrackerDao
 import com.happypuppy.simpletimelog.data.database.SimpleTimeLogDatabase
@@ -29,6 +30,7 @@ object DatabaseModule {
             SimpleTimeLogDatabase::class.java,
             SimpleTimeLogDatabase.DATABASE_NAME,
         )
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
             .addMigrations(
                 SimpleTimeLogDatabase.MIGRATION_1_2,
                 SimpleTimeLogDatabase.MIGRATION_2_3,

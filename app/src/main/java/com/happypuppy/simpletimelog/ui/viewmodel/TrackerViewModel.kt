@@ -4,9 +4,12 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.happypuppy.simpletimelog.BuildConfig
 import com.happypuppy.simpletimelog.R
+import com.happypuppy.simpletimelog.audio.SoundCue
 import com.happypuppy.simpletimelog.data.repository.ImportSummary
 import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
+import com.happypuppy.simpletimelog.data.repository.ToggleOutcome
 import com.happypuppy.simpletimelog.data.repository.TrackerRepository
 import com.happypuppy.simpletimelog.data.repository.UserPreferences
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
@@ -16,8 +19,6 @@ import com.happypuppy.simpletimelog.domain.model.TimestampRecord
 import com.happypuppy.simpletimelog.domain.model.Tracker
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
-import com.happypuppy.simpletimelog.domain.model.TrackerState
-import com.happypuppy.simpletimelog.domain.model.TrackerViewMode
 import com.happypuppy.simpletimelog.ui.util.UiText
 import com.happypuppy.simpletimelog.widget.GlanceWidgetUpdater
 import com.happypuppy.simpletimelog.widget.WidgetUpdater
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -73,7 +75,23 @@ class TrackerViewModel internal constructor(
     private val _snackbarFeedback = Channel<SnackbarFeedback>(Channel.BUFFERED)
     val snackbarFeedback: Flow<SnackbarFeedback> = _snackbarFeedback.receiveAsFlow()
 
+    private val _soundCues = Channel<SoundCue>(Channel.BUFFERED)
+    val soundCues: Flow<SoundCue> = _soundCues.receiveAsFlow()
+
     val userMessage: Flow<UiText> = snackbarFeedback.map { it.message }
+
+    private val _hasLoadedTrackers = MutableStateFlow(false)
+    val hasLoadedTrackers: StateFlow<Boolean> = _hasLoadedTrackers.asStateFlow()
+
+    private val _hasLoadedTimeline = MutableStateFlow(false)
+    val hasLoadedTimeline: StateFlow<Boolean> = _hasLoadedTimeline.asStateFlow()
+
+    private val _highlightedTrackerId = MutableStateFlow<Long?>(null)
+    val highlightedTrackerId: StateFlow<Long?> = _highlightedTrackerId.asStateFlow()
+
+    fun clearHighlightedTracker() {
+        _highlightedTrackerId.value = null
+    }
 
     private fun safeLaunch(
         logTagMessage: String,
@@ -86,7 +104,9 @@ class TrackerViewModel internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, logTagMessage, e)
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, logTagMessage, e)
+                }
                 _snackbarFeedback.send(SnackbarFeedback(errorText))
             }
         }
@@ -125,8 +145,8 @@ class TrackerViewModel internal constructor(
         themePreferencesRepository.setHapticsEnabled(enabled)
     }
 
-    fun setTrackerViewMode(mode: TrackerViewMode) = safeLaunch("Failed to save view preference") {
-        themePreferencesRepository.setTrackerViewMode(mode)
+    fun setSoundEffectsEnabled(enabled: Boolean) = safeLaunch("Failed to save sound preference") {
+        themePreferencesRepository.setSoundEffectsEnabled(enabled)
     }
 
     fun setSortOrder(order: TrackerSortOrder) = safeLaunch("Failed to save sort preference") {
@@ -138,7 +158,7 @@ class TrackerViewModel internal constructor(
     }
 
     val trackers: StateFlow<List<Tracker>> = combine(
-        repository.getAllTrackers(),
+        repository.getAllTrackers().onEach { _hasLoadedTrackers.value = true },
         userPreferences.map { it.sortOrder },
     ) { list, sortOrder ->
         sortTrackers(list, sortOrder)
@@ -156,6 +176,7 @@ class TrackerViewModel internal constructor(
         )
 
     val timelineEvents: StateFlow<List<TimelineDayGroup>> = repository.getTimelineEvents()
+        .onEach { _hasLoadedTimeline.value = true }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -163,9 +184,11 @@ class TrackerViewModel internal constructor(
         )
 
     fun refreshDayBoundary() {
-        repository.refreshDayBoundary()
-        safeLaunch("Failed to refresh widget") {
-            widgetUpdater.refresh()
+        val changed = repository.refreshDayBoundary()
+        if (changed) {
+            safeLaunch("Failed to refresh widget") {
+                widgetUpdater.refresh()
+            }
         }
     }
 
@@ -174,7 +197,7 @@ class TrackerViewModel internal constructor(
         emoji: String? = null,
         colorHex: String? = null,
         mode: TrackerMode = TrackerMode.SPAN,
-    ) = safeLaunch("Failed to create \"$name\"") {
+    ) = safeLaunch("Failed to create tracker") {
         repository.createTracker(name, emoji, colorHex, mode)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
@@ -187,9 +210,11 @@ class TrackerViewModel internal constructor(
         emoji: String? = null,
         colorHex: String? = null,
         mode: TrackerMode = TrackerMode.SPAN,
-    ) = safeLaunch("Failed to create and start \"$name\"") {
+    ) = safeLaunch("Failed to create and start tracker") {
         val trackerId = repository.createTracker(name, emoji, colorHex, mode)
         repository.startTracker(trackerId)
+        _highlightedTrackerId.value = trackerId
+        _soundCues.trySend(if (mode == TrackerMode.INSTANT) SoundCue.STAMP else SoundCue.START)
         widgetUpdater.refresh()
         val resId = if (mode == TrackerMode.INSTANT) {
             R.string.msg_stamped
@@ -216,8 +241,10 @@ class TrackerViewModel internal constructor(
         savedStateHandle[KEY_ASSIGNING_QUICK_LOG_ID] = null
     }
 
-    fun quickStart(baseName: String) = safeLaunch("Failed to quick start \"$baseName\"") {
-        val (_, resolvedName) = repository.quickStartTracker(baseName)
+    fun quickStart(baseName: String) = safeLaunch("Failed to quick start tracker") {
+        val (trackerId, resolvedName) = repository.quickStartTracker(baseName)
+        _highlightedTrackerId.value = trackerId
+        _soundCues.trySend(SoundCue.START)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(
@@ -231,11 +258,13 @@ class TrackerViewModel internal constructor(
         name: String,
         emoji: String? = null,
         colorHex: String? = null,
-    ) = safeLaunch("Failed to name quick log \"$name\"") {
+    ) = safeLaunch("Failed to name quick log") {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@safeLaunch
         repository.updateTracker(trackerId, trimmed, emoji, colorHex, mode = null)
         dismissQuickLogAssign()
+        _highlightedTrackerId.value = trackerId
+        _soundCues.trySend(SoundCue.ASSIGN)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(UiText.StringResource(R.string.msg_quick_log_named, listOf(trimmed))),
@@ -251,6 +280,8 @@ class TrackerViewModel internal constructor(
         dismissQuickLogAssign()
         widgetUpdater.refresh()
         if (targetName != null) {
+            _highlightedTrackerId.value = targetTrackerId
+            _soundCues.trySend(SoundCue.ASSIGN)
             _snackbarFeedback.send(
                 SnackbarFeedback(
                     UiText.StringResource(R.string.msg_quick_log_moved, listOf(targetName)),
@@ -261,43 +292,56 @@ class TrackerViewModel internal constructor(
 
     fun toggleTracker(trackerId: Long) = safeLaunch("Failed to toggle tracker") {
         val tracker = trackers.value.find { it.id == trackerId }
-        val wasRunning = tracker?.state is TrackerState.Running
-        val wasInstant = repository.toggleTracker(trackerId)
+        val outcome = repository.toggleTracker(trackerId)
+        if (outcome == ToggleOutcome.NO_OP) return@safeLaunch
         widgetUpdater.refresh()
-        if (wasInstant) {
-            _snackbarFeedback.send(
-                SnackbarFeedback(
-                    UiText.StringResource(
-                        R.string.msg_stamped,
-                        listOf(tracker?.name ?: FALLBACK_TRACKER_LABEL),
+        when (outcome) {
+            ToggleOutcome.STARTED -> _soundCues.trySend(SoundCue.START)
+            ToggleOutcome.STOPPED -> {
+                _soundCues.trySend(SoundCue.STOP)
+                if (tracker != null && tracker.isQuickLog) {
+                    _snackbarFeedback.send(
+                        SnackbarFeedback(
+                            message = UiText.StringResource(
+                                R.string.msg_quick_log_stopped,
+                                listOf(tracker.name),
+                            ),
+                            actionLabel = UiText.StringResource(R.string.action_assign),
+                            onAction = { openQuickLogAssign(trackerId) },
+                        ),
+                    )
+                }
+            }
+            ToggleOutcome.STAMPED -> {
+                _soundCues.trySend(SoundCue.STAMP)
+                _snackbarFeedback.send(
+                    SnackbarFeedback(
+                        UiText.StringResource(
+                            R.string.msg_stamped,
+                            listOf(tracker?.name ?: FALLBACK_TRACKER_LABEL),
+                        ),
                     ),
-                ),
-            )
-        } else if (wasRunning && tracker.isQuickLog) {
-            _snackbarFeedback.send(
-                SnackbarFeedback(
-                    message = UiText.StringResource(
-                        R.string.msg_quick_log_stopped,
-                        listOf(tracker.name),
-                    ),
-                    actionLabel = UiText.StringResource(R.string.action_assign),
-                    onAction = { openQuickLogAssign(trackerId) },
-                ),
-            )
+                )
+            }
+            ToggleOutcome.NO_OP -> Unit
         }
     }
 
     fun startTracker(trackerId: Long) = safeLaunch("Failed to start tracker") {
-        repository.startTracker(trackerId)
-        widgetUpdater.refresh()
+        val recordId = repository.startTracker(trackerId)
+        if (recordId >= 0L) {
+            _soundCues.trySend(SoundCue.START)
+            widgetUpdater.refresh()
+        }
     }
 
     fun stopTracker(trackerId: Long) = safeLaunch("Failed to stop tracker") {
         val tracker = trackers.value.find { it.id == trackerId }
-        val wasRunning = tracker?.state is TrackerState.Running
-        repository.stopTracker(trackerId)
+        val stopped = repository.stopTracker(trackerId)
+        if (!stopped) return@safeLaunch
+        _soundCues.trySend(SoundCue.STOP)
         widgetUpdater.refresh()
-        if (wasRunning && tracker.isQuickLog) {
+        if (tracker != null && tracker.isQuickLog) {
             _snackbarFeedback.send(
                 SnackbarFeedback(
                     message = UiText.StringResource(
@@ -319,7 +363,10 @@ class TrackerViewModel internal constructor(
                 repository.getRecordsForTracker(trackerId)
                     .shareIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5_000),
+                        started = SharingStarted.WhileSubscribed(
+                            stopTimeoutMillis = 5_000,
+                            replayExpirationMillis = 0L,
+                        ),
                         replay = 1,
                     )
             }
@@ -389,7 +436,7 @@ class TrackerViewModel internal constructor(
         emoji: String?,
         colorHex: String?,
         mode: TrackerMode? = null,
-    ) = safeLaunch("Failed to update \"$name\"") {
+    ) = safeLaunch("Failed to update tracker") {
         repository.updateTracker(trackerId, name, emoji, colorHex, mode)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
@@ -417,6 +464,7 @@ class TrackerViewModel internal constructor(
     fun restoreTracker(trackerId: Long) = safeLaunch("Failed to restore tracker") {
         val tracker = archivedTrackers.value.find { it.id == trackerId }
         repository.restoreTracker(trackerId)
+        _soundCues.trySend(SoundCue.UNDO)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(
@@ -430,6 +478,7 @@ class TrackerViewModel internal constructor(
 
     fun restoreTrackers(ids: List<Long>) = safeLaunch("Failed to restore trackers") {
         val count = repository.restoreTrackers(ids)
+        _soundCues.trySend(SoundCue.UNDO)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(UiText.PluralResource(R.plurals.msg_restored_many, count)),
@@ -457,6 +506,9 @@ class TrackerViewModel internal constructor(
 
     fun stopAll() = safeLaunch("Failed to stop trackers") {
         val stopped = repository.stopAllRunning()
+        if (stopped > 0) {
+            _soundCues.trySend(SoundCue.STOP)
+        }
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(UiText.PluralResource(R.plurals.msg_stopped_many, stopped)),
@@ -472,22 +524,6 @@ class TrackerViewModel internal constructor(
         errorText = UiText.StringResource(R.string.msg_import_error),
     ) {
         val summary: ImportSummary = repository.importJson(raw)
-        widgetUpdater.refresh()
-        _snackbarFeedback.send(
-            SnackbarFeedback(
-                UiText.StringResource(
-                    R.string.msg_import_success,
-                    listOf(summary.trackersImported, summary.recordsImported),
-                ),
-            ),
-        )
-    }
-
-    fun importCsv(raw: String) = safeLaunch(
-        logTagMessage = "Could not import CSV file",
-        errorText = UiText.StringResource(R.string.msg_import_error),
-    ) {
-        val summary: ImportSummary = repository.importCsv(raw)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(

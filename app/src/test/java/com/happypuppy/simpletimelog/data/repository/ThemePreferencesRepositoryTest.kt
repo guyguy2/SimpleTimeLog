@@ -7,13 +7,13 @@ import app.cash.turbine.test
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
 import com.happypuppy.simpletimelog.domain.model.TimeFormatPreference
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
-import com.happypuppy.simpletimelog.domain.model.TrackerViewMode
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -33,7 +33,7 @@ class ThemePreferencesRepositoryTest {
             assertEquals(ThemeMode.SYSTEM, prefs.themeMode)
             assertEquals(true, prefs.dynamicColor)
             assertEquals(true, prefs.hapticsEnabled)
-            assertEquals(TrackerViewMode.CARDS, prefs.trackerViewMode)
+            assertFalse(prefs.soundEffectsEnabled)
             assertEquals(TrackerSortOrder.MANUAL, prefs.sortOrder)
             assertEquals(TimeFormatPreference.SYSTEM, prefs.timeFormat)
             awaitComplete()

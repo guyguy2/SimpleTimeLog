@@ -1,5 +1,8 @@
 package com.happypuppy.simpletimelog.ui.screens.settings
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FileOpen
@@ -35,9 +39,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.happypuppy.simpletimelog.R
+import com.happypuppy.simpletimelog.data.repository.BackupManager
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
 import com.happypuppy.simpletimelog.domain.model.TimeFormatPreference
-import com.happypuppy.simpletimelog.domain.model.TrackerViewMode
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.shared.AppVersionInfo
 import com.happypuppy.simpletimelog.ui.shared.ExternalLinkLauncher
@@ -59,6 +63,7 @@ import java.io.IOException
 @Composable
 fun SettingsScreen(
     viewModel: TrackerViewModel,
+    onPreviewSound: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onNavigateToArchived: () -> Unit,
     onNavigateToAbout: () -> Unit,
@@ -128,32 +133,10 @@ fun SettingsScreen(
         scope.launch {
             try {
                 val content = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    readBoundedImportDocument(context.contentResolver, uri)
                 }
                 if (content != null) {
                     viewModel.importJson(content)
-                } else {
-                    snackbarHostState.showSnackbar(importErrorMsg)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                snackbarHostState.showSnackbar(importErrorMsg)
-            }
-        }
-    }
-
-    val importCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val content = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }
-                if (content != null) {
-                    viewModel.importCsv(content)
                 } else {
                     snackbarHostState.showSnackbar(importErrorMsg)
                 }
@@ -192,17 +175,6 @@ fun SettingsScreen(
         // 2. Preferences
         SettingsSection(title = stringResource(R.string.settings_section_preferences)) {
             SettingsChoiceRow(
-                title = stringResource(R.string.settings_default_view_title),
-                options = listOf(
-                    SettingsChoiceOption(TrackerViewMode.CARDS, stringResource(R.string.view_mode_cards)),
-                    SettingsChoiceOption(TrackerViewMode.FOCUS, stringResource(R.string.view_mode_focus)),
-                    SettingsChoiceOption(TrackerViewMode.SWIPE, stringResource(R.string.view_mode_swipe)),
-                ),
-                selected = prefs.trackerViewMode,
-                onSelect = viewModel::setTrackerViewMode,
-            )
-            SettingsDivider()
-            SettingsChoiceRow(
                 title = stringResource(R.string.settings_time_format_title),
                 options = listOf(
                     SettingsChoiceOption(TimeFormatPreference.SYSTEM, stringResource(R.string.settings_time_format_system)),
@@ -219,6 +191,19 @@ fun SettingsScreen(
                 icon = Icons.Outlined.Vibration,
                 checked = prefs.hapticsEnabled,
                 onCheckedChange = viewModel::setHapticsEnabled,
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_sound_title),
+                subtitle = stringResource(R.string.settings_sound_subtitle),
+                icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                checked = prefs.soundEffectsEnabled,
+                onCheckedChange = { enabled ->
+                    viewModel.setSoundEffectsEnabled(enabled)
+                    if (enabled) {
+                        onPreviewSound()
+                    }
+                },
             )
         }
 
@@ -258,13 +243,6 @@ fun SettingsScreen(
                 subtitle = stringResource(R.string.settings_export_csv_subtitle),
                 icon = Icons.Outlined.TableChart,
                 onClick = { exportCsvLauncher.launch("simple_time_log.csv") },
-            )
-            SettingsDivider()
-            SettingsActionRow(
-                title = stringResource(R.string.settings_import_csv_title),
-                subtitle = stringResource(R.string.settings_import_csv_subtitle),
-                icon = Icons.Outlined.FileOpen,
-                onClick = { importCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
             )
         }
 
@@ -310,5 +288,25 @@ fun SettingsScreen(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+private fun readBoundedImportDocument(
+    contentResolver: ContentResolver,
+    uri: Uri,
+): String? {
+    contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                val reportedSize = cursor.getLong(sizeIdx)
+                if (reportedSize > BackupManager.MAX_IMPORT_BYTES) {
+                    throw IOException("Backup file exceeds maximum supported size")
+                }
+            }
+        }
+    }
+    return contentResolver.openInputStream(uri)?.use { stream ->
+        BackupManager.readBoundedUtf8(stream, BackupManager.MAX_IMPORT_BYTES)
     }
 }

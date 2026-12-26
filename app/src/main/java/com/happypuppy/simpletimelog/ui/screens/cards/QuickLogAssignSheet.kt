@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,10 +33,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.domain.model.Tracker
@@ -94,7 +98,6 @@ fun QuickLogAssignSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(bottom = AppSpacing.xxl),
         ) {
             Column(
@@ -126,6 +129,7 @@ fun QuickLogAssignSheet(
                     text = stringResource(R.string.quick_log_new_section),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { heading() },
                 )
 
                 OutlinedTextField(
@@ -164,11 +168,13 @@ fun QuickLogAssignSheet(
                     text = stringResource(R.string.quick_log_existing_section),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(
-                        start = AppSpacing.xl,
-                        end = AppSpacing.xl,
-                        bottom = AppSpacing.xs,
-                    ),
+                    modifier = Modifier
+                        .padding(
+                            start = AppSpacing.xl,
+                            end = AppSpacing.xl,
+                            bottom = AppSpacing.xs,
+                        )
+                        .semantics { heading() },
                 )
 
                 existingTargets.forEach { target ->
@@ -199,6 +205,7 @@ fun QuickLogAssignSheet(
                                 Text(
                                     text = target.emoji,
                                     style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.clearAndSetSemantics {},
                                 )
                             } else {
                                 Icon(
@@ -239,6 +246,8 @@ fun QuickLogAssignSheet(
                                     }
                                 } else {
                                     Modifier
+                                        .alpha(0.6f)
+                                        .semantics { disabled() }
                                 },
                             ),
                     )

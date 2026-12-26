@@ -4,15 +4,25 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,8 +43,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -44,10 +52,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.happypuppy.simpletimelog.R
@@ -56,6 +75,7 @@ import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.domain.model.TrackerState
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
+import com.happypuppy.simpletimelog.ui.shared.MotionTokens
 import com.happypuppy.simpletimelog.ui.shared.darkModeCardBorder
 import com.happypuppy.simpletimelog.ui.theme.tabular
 import com.happypuppy.simpletimelog.ui.util.formatSpanRange
@@ -72,6 +92,7 @@ fun TrackerCard(
     onLongClick: () -> Unit,
     onOpenOptions: () -> Unit,
     modifier: Modifier = Modifier,
+    isHighlighted: Boolean = false,
     onAssignQuickLog: (() -> Unit)? = null,
     showReorderButtons: Boolean = false,
     canMoveUp: Boolean = false,
@@ -80,66 +101,100 @@ fun TrackerCard(
     onMoveDown: () -> Unit = {},
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val isLargeFont = LocalDensity.current.fontScale >= 1.5f
     val targetElevation = if (tracker.state is TrackerState.Running) 6.dp else 1.dp
     val elevation by animateDpAsState(
         targetValue = targetElevation,
+        animationSpec = MotionTokens.gentleSpring(),
         label = "card_elevation",
     )
     val effectiveElevation = if (reducedMotion) targetElevation else elevation
     val longClickLabel = stringResource(R.string.card_long_click_label)
 
+    // One-shot soft highlight when a Quick Log is created or assigned/moved onto this card.
+    val highlightProgress = remember(tracker.id) { Animatable(0f) }
+    LaunchedEffect(isHighlighted, reducedMotion) {
+        if (isHighlighted && !reducedMotion) {
+            highlightProgress.snapTo(1f)
+            highlightProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = MotionTokens.ARRIVAL_HIGHLIGHT_MS),
+            )
+        } else {
+            highlightProgress.snapTo(0f)
+        }
+    }
+
+    val baseContainer = MaterialTheme.colorScheme.surfaceContainerLow
+    val highlightContainer = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    val containerColor = lerp(baseContainer, highlightContainer, highlightProgress.value)
+
+    // One-shot ring burst trigger on completion or instant stamp (never on initial composition).
+    val completionMarker = tracker.lastEndTimestamp ?: tracker.lastTimestamp
+    var lastObservedCompletion by remember(tracker.id) { mutableStateOf(completionMarker) }
+    var burstEpoch by remember(tracker.id) { mutableStateOf(0) }
+    LaunchedEffect(completionMarker) {
+        if (completionMarker != null && completionMarker != lastObservedCompletion) {
+            burstEpoch++
+        }
+        lastObservedCompletion = completionMarker
+    }
+
+    val footerSummaryCd = stringResource(
+        R.string.card_footer_summary_cd,
+        tracker.totalRecords,
+        tracker.todayRecords,
+    )
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         border = darkModeCardBorder(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = containerColor,
         tonalElevation = effectiveElevation,
+        shadowElevation = effectiveElevation,
     ) {
-        ElevatedCard(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
                     onLongClickLabel = longClickLabel,
-                ),
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.elevatedCardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = effectiveElevation),
-        ) {
-            Column(
-                modifier = Modifier.padding(
+                )
+                .padding(
                     start = AppSpacing.lg,
                     top = AppSpacing.md,
                     end = AppSpacing.sm,
                     bottom = AppSpacing.md,
                 ),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (tracker.emoji != null) {
-                            Text(
-                                text = tracker.emoji,
-                                style = MaterialTheme.typography.headlineMedium,
-                                modifier = Modifier.padding(end = AppSpacing.md),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tracker.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    if (tracker.emoji != null) {
+                        Text(
+                            text = tracker.emoji,
+                            style = MaterialTheme.typography.headlineMedium,
+                            modifier = Modifier
+                                .padding(end = AppSpacing.md)
+                                .clearAndSetSemantics {},
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tracker.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!isLargeFont) {
                             Spacer(modifier = Modifier.height(2.dp))
                             StateIndicatorBadge(
                                 state = tracker.state,
@@ -148,138 +203,184 @@ fun TrackerCard(
                             )
                         }
                     }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenOptions,
-                            modifier = Modifier.defaultMinSize(
-                                minWidth = AppSpacing.minTouchTarget,
-                                minHeight = AppSpacing.minTouchTarget,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.cd_tracker_options),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        ToggleActionButton(
-                            state = tracker.state,
-                            mode = tracker.mode,
-                            onClick = onClick,
-                        )
-                    }
                 }
 
-                if (tracker.lastDelta != null) {
-                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenOptions,
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = AppSpacing.minTouchTarget,
+                            minHeight = AppSpacing.minTouchTarget,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.cd_tracker_options),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
+                    ToggleActionButton(
+                        state = tracker.state,
+                        mode = tracker.mode,
+                        burstEpoch = burstEpoch,
+                        onClick = onClick,
+                    )
+                }
+            }
+
+            if (isLargeFont) {
+                Spacer(modifier = Modifier.height(AppSpacing.xs))
+                StateIndicatorBadge(
+                    state = tracker.state,
+                    mode = tracker.mode,
+                    use24Hour = use24Hour,
+                )
+            }
+
+            if (tracker.lastDelta != null) {
+                Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                val deltaSnapshot = remember(
+                    tracker.lastDelta,
+                    tracker.lastTimestamp,
+                    tracker.lastEndTimestamp,
+                    use24Hour,
+                ) {
+                    DeltaDisplaySnapshot(
+                        deltaText = formatDuration(tracker.lastDelta),
+                        rangeText = if (tracker.lastTimestamp != null && tracker.lastEndTimestamp != null) {
+                            formatSpanRange(
+                                start = tracker.lastTimestamp,
+                                end = tracker.lastEndTimestamp,
+                                use24Hour = use24Hour,
+                            )
+                        } else {
+                            null
+                        },
+                        key = tracker.lastEndTimestamp?.toEpochMilli() ?: tracker.lastDelta.inWholeMilliseconds,
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = deltaSnapshot,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (slideInVertically(MotionTokens.gentleSpring()) { it / 3 } + fadeIn())
+                                .togetherWith(fadeOut(tween(120)))
+                                .using(SizeTransform(clip = false))
+                        }
+                    },
+                    contentKey = { it.key },
+                    label = "hero_delta_reveal",
+                ) { snapshot ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = formatDuration(tracker.lastDelta),
+                            text = snapshot.deltaText,
                             style = MaterialTheme.typography.headlineSmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        if (tracker.lastTimestamp != null && tracker.lastEndTimestamp != null) {
+                        if (snapshot.rangeText != null) {
                             Text(
-                                text = formatSpanRange(
-                                    start = tracker.lastTimestamp,
-                                    end = tracker.lastEndTimestamp,
-                                    use24Hour = use24Hour,
-                                ),
+                                text = snapshot.rangeText,
                                 style = MaterialTheme.typography.bodySmall.tabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
+            }
 
-                if (tracker.isQuickLog && onAssignQuickLog != null) {
-                    Spacer(modifier = Modifier.height(AppSpacing.sm))
-                    FilledTonalButton(
-                        onClick = onAssignQuickLog,
-                        modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Label,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(AppSpacing.sm))
-                        Text(text = stringResource(R.string.action_name_or_assign))
-                    }
+            if (tracker.isQuickLog && onAssignQuickLog != null) {
+                Spacer(modifier = Modifier.height(AppSpacing.sm))
+                FilledTonalButton(
+                    onClick = onAssignQuickLog,
+                    modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Label,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(AppSpacing.sm))
+                    Text(text = stringResource(R.string.action_name_or_assign))
                 }
+            }
 
-                val hasFooter = tracker.totalRecords > 0 || (showReorderButtons && (canMoveUp || canMoveDown))
-                if (hasFooter) {
-                    Spacer(modifier = Modifier.height(AppSpacing.xs))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (tracker.totalRecords > 0) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                AnimatedCounter(
-                                    value = tracker.totalRecords,
-                                    style = MaterialTheme.typography.bodySmall.tabular(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = stringResource(R.string.card_footer_total_separator),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                AnimatedCounter(
-                                    value = tracker.todayRecords,
-                                    style = MaterialTheme.typography.bodySmall.tabular(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = stringResource(R.string.card_footer_today_suffix),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
+            val hasFooter = tracker.totalRecords > 0 || (showReorderButtons && (canMoveUp || canMoveDown))
+            if (hasFooter) {
+                Spacer(modifier = Modifier.height(AppSpacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (tracker.totalRecords > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = footerSummaryCd
+                                },
+                        ) {
+                            AnimatedCounter(
+                                value = tracker.totalRecords,
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stringResource(R.string.card_footer_total_separator),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            AnimatedCounter(
+                                value = tracker.todayRecords,
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stringResource(R.string.card_footer_today_suffix),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
 
-                        if (showReorderButtons && (canMoveUp || canMoveDown)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (canMoveUp) {
-                                    IconButton(
-                                        onClick = onMoveUp,
-                                        modifier = Modifier.defaultMinSize(
-                                            minWidth = AppSpacing.minTouchTarget,
-                                            minHeight = AppSpacing.minTouchTarget,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = stringResource(R.string.cd_move_up),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                    if (showReorderButtons && (canMoveUp || canMoveDown)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (canMoveUp) {
+                                IconButton(
+                                    onClick = onMoveUp,
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = AppSpacing.minTouchTarget,
+                                        minHeight = AppSpacing.minTouchTarget,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowUpward,
+                                        contentDescription = stringResource(R.string.cd_move_up),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                if (canMoveDown) {
-                                    IconButton(
-                                        onClick = onMoveDown,
-                                        modifier = Modifier.defaultMinSize(
-                                            minWidth = AppSpacing.minTouchTarget,
-                                            minHeight = AppSpacing.minTouchTarget,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = stringResource(R.string.cd_move_down),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                            }
+                            if (canMoveDown) {
+                                IconButton(
+                                    onClick = onMoveDown,
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = AppSpacing.minTouchTarget,
+                                        minHeight = AppSpacing.minTouchTarget,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDownward,
+                                        contentDescription = stringResource(R.string.cd_move_down),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -289,6 +390,12 @@ fun TrackerCard(
         }
     }
 }
+
+private data class DeltaDisplaySnapshot(
+    val deltaText: String,
+    val rangeText: String?,
+    val key: Long,
+)
 
 @Composable
 fun StateIndicatorBadge(
@@ -331,15 +438,19 @@ fun StateIndicatorBadge(
             } else {
                 stringResource(R.string.state_idle)
             }
-            is TrackerState.Running -> stringResource(
-                R.string.state_running_since,
-                formatStartTime(target.since, use24Hour = use24Hour),
-            )
+            is TrackerState.Running -> {
+                val formatted = remember(target.since, use24Hour) {
+                    formatStartTime(target.since, use24Hour = use24Hour)
+                }
+                stringResource(R.string.state_running_since, formatted)
+            }
             is TrackerState.Completed -> stringResource(R.string.state_completed)
-            is TrackerState.Stamped -> stringResource(
-                R.string.state_stamped_at,
-                formatStartTime(target.at, use24Hour = use24Hour),
-            )
+            is TrackerState.Stamped -> {
+                val formatted = remember(target.at, use24Hour) {
+                    formatStartTime(target.at, use24Hour = use24Hour)
+                }
+                stringResource(R.string.state_stamped_at, formatted)
+            }
         }
 
         val icon = when (target) {
@@ -385,14 +496,65 @@ fun StateIndicatorBadge(
 private fun ToggleActionButton(
     state: TrackerState,
     mode: TrackerMode,
+    burstEpoch: Int,
     onClick: () -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val isRunning = state is TrackerState.Running
     val isInstant = mode == TrackerMode.INSTANT
-    val icon = when {
-        isInstant -> Icons.Rounded.Bolt
-        isRunning -> Icons.Rounded.Stop
-        else -> Icons.Rounded.PlayArrow
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) 0.92f else 1f,
+        animationSpec = MotionTokens.snappySpring(),
+        label = "toggle_press_scale",
+    )
+
+    val targetContainerColor = when {
+        isRunning -> MaterialTheme.colorScheme.errorContainer
+        isInstant -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val targetContentColor = when {
+        isRunning -> MaterialTheme.colorScheme.onErrorContainer
+        isInstant -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val animatedContainerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = MotionTokens.gentleSpring(),
+        label = "toggle_container_color",
+    )
+    val animatedContentColor by animateColorAsState(
+        targetValue = targetContentColor,
+        animationSpec = MotionTokens.gentleSpring(),
+        label = "toggle_content_color",
+    )
+
+    val burstProgress = remember { Animatable(1f) }
+    LaunchedEffect(burstEpoch, reducedMotion) {
+        if (burstEpoch > 0 && !reducedMotion) {
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = MotionTokens.RING_BURST_MS),
+            )
+        } else {
+            burstProgress.snapTo(1f)
+        }
+    }
+
+    val burstColor = if (isInstant) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    val iconKey = when {
+        isInstant -> 0
+        isRunning -> 1
+        else -> 2
     }
     val description = when {
         isInstant -> stringResource(R.string.cd_stamp_tracker)
@@ -400,31 +562,62 @@ private fun ToggleActionButton(
         else -> stringResource(R.string.cd_start_tracker)
     }
 
-    FilledIconButton(
-        onClick = onClick,
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = when {
-                isRunning -> MaterialTheme.colorScheme.errorContainer
-                isInstant -> MaterialTheme.colorScheme.secondaryContainer
-                else -> MaterialTheme.colorScheme.primaryContainer
-            },
-            contentColor = when {
-                isRunning -> MaterialTheme.colorScheme.onErrorContainer
-                isInstant -> MaterialTheme.colorScheme.onSecondaryContainer
-                else -> MaterialTheme.colorScheme.onPrimaryContainer
-            },
-        ),
-        modifier = Modifier
-            .padding(start = AppSpacing.xs)
-            .defaultMinSize(
-                minWidth = AppSpacing.minTouchTarget,
-                minHeight = AppSpacing.minTouchTarget,
-            ),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.padding(start = AppSpacing.xs),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-        )
+        if (!reducedMotion && burstProgress.value < 1f) {
+            Canvas(modifier = Modifier.size(AppSpacing.minTouchTarget)) {
+                val p = burstProgress.value
+                val radius = size.minDimension * (0.42f + 0.36f * p)
+                drawCircle(
+                    color = burstColor.copy(alpha = 0.38f * (1f - p)),
+                    radius = radius,
+                    style = Stroke(width = (3.dp * (1f - p * 0.5f)).toPx()),
+                )
+            }
+        }
+
+        FilledIconButton(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (reducedMotion) targetContainerColor else animatedContainerColor,
+                contentColor = if (reducedMotion) targetContentColor else animatedContentColor,
+            ),
+            modifier = Modifier
+                .defaultMinSize(
+                    minWidth = AppSpacing.minTouchTarget,
+                    minHeight = AppSpacing.minTouchTarget,
+                )
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
+        ) {
+            AnimatedContent(
+                targetState = iconKey,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (scaleIn(MotionTokens.snappySpring(), initialScale = 0.7f) + fadeIn(tween(120)))
+                            .togetherWith(scaleOut(tween(90), targetScale = 0.7f) + fadeOut(tween(90)))
+                    }
+                },
+                label = "toggle_icon_morph",
+            ) { key ->
+                val icon = when (key) {
+                    0 -> Icons.Rounded.Bolt
+                    1 -> Icons.Rounded.Stop
+                    else -> Icons.Rounded.PlayArrow
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = description,
+                )
+            }
+        }
     }
 }
 

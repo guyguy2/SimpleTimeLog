@@ -4,6 +4,9 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +32,22 @@ object AppSpacing {
     val maxContentWidth = 840.dp
     val maxDialogWidth = 560.dp
     val minTouchTarget = 48.dp
+}
+
+object MotionTokens {
+    const val TAB_FADE_MS = 180
+    const val RING_BURST_MS = 450
+    const val ARRIVAL_HIGHLIGHT_MS = 650
+
+    fun <T> snappySpring(): SpringSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMedium,
+    )
+
+    fun <T> gentleSpring(): SpringSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+    )
 }
 
 val AppShapes = Shapes(

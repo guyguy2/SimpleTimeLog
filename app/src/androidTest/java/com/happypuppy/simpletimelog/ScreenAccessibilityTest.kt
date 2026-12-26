@@ -1,5 +1,7 @@
 package com.happypuppy.simpletimelog
 
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -93,7 +95,7 @@ class ScreenAccessibilityTest {
     }
 
     @Test
-    fun seededTrackersCardsFocusSwipeAndDialog_passAccessibilityChecks() {
+    fun seededTrackersCardsInsightsAndDialog_passAccessibilityChecks() {
         val addCd = composeRule.activity.getString(R.string.cd_add_tracker)
         val customLabel = composeRule.activity.getString(R.string.preset_custom)
         val fieldName = composeRule.activity.getString(R.string.field_name)
@@ -110,22 +112,15 @@ class ScreenAccessibilityTest {
         }
         checkAllWindows()
 
-        val focusCd = composeRule.activity.getString(R.string.view_mode_focus)
-        composeRule.onNodeWithContentDescription(focusCd).performClick()
+        val insightsTab = composeRule.activity.getString(R.string.nav_tab_insights)
+        composeRule.onNodeWithText(insightsTab).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Audit Run").fetchSemanticsNodes().isNotEmpty()
         }
         checkAllWindows()
 
-        val swipeCd = composeRule.activity.getString(R.string.view_mode_swipe)
-        composeRule.onNodeWithContentDescription(swipeCd).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Audit Run").fetchSemanticsNodes().isNotEmpty()
-        }
-        checkAllWindows()
-
-        val cardsCd = composeRule.activity.getString(R.string.view_mode_cards)
-        composeRule.onNodeWithContentDescription(cardsCd).performClick()
+        val trackersTab = composeRule.activity.getString(R.string.nav_tab_trackers)
+        composeRule.onNode(hasText(trackersTab) and hasClickAction()).performClick()
     }
 
     @Test

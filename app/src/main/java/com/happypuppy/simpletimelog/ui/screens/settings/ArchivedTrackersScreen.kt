@@ -28,7 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -69,7 +72,9 @@ fun ArchivedTrackersScreen(
         ) {
             if (archived.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center,
                 ) {
                     AppEmptyState(
@@ -106,6 +111,7 @@ fun ArchivedTrackersScreen(
                                     Text(
                                         text = tracker.emoji,
                                         style = MaterialTheme.typography.headlineSmall,
+                                        modifier = Modifier.clearAndSetSemantics {},
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {

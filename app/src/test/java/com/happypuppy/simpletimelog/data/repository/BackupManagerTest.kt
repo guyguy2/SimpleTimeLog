@@ -5,17 +5,20 @@ import com.happypuppy.simpletimelog.data.entity.TrackerEntity
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BackupManagerTest {
 
     @Test
-    fun jsonExportAndImportRoundTripsTrackersAndRecords() {
+    fun jsonExportAndImportRoundTripsTrackersQuickLogAndRecords() {
         val trackers = listOf(
             TrackerEntity(
                 id = 1L,
@@ -26,6 +29,7 @@ class BackupManagerTest {
                 isArchived = false,
                 mode = TrackerMode.SPAN.name,
                 sortOrder = 0,
+                isQuickLog = true,
             ),
             TrackerEntity(
                 id = 2L,
@@ -63,6 +67,7 @@ class BackupManagerTest {
         assertEquals(2, parsed.size)
         assertEquals("Commute", parsed[0].name)
         assertEquals(TrackerMode.SPAN, parsed[0].mode)
+        assertEquals(true, parsed[0].isQuickLog)
         assertEquals(1, parsed[0].records.size)
         assertEquals(60_000L, parsed[0].records[0].deltaDurationMs)
         assertEquals("Rainy, slow", parsed[0].records[0].note)
@@ -70,13 +75,14 @@ class BackupManagerTest {
         assertEquals("Water", parsed[1].name)
         assertEquals(TrackerMode.INSTANT, parsed[1].mode)
         assertEquals(true, parsed[1].isArchived)
+        assertEquals(false, parsed[1].isQuickLog)
         assertNull(parsed[1].records[0].note)
     }
 
     @Test
-    fun csvExportAndImportHandlesCommasQuotesAndNewlines() {
+    fun csvExportEscapesCommasQuotesNewlinesAndNeutralizesFormulas() {
         val trackers = listOf(
-            TrackerEntity(id = 1L, name = "Run, Morning", mode = TrackerMode.SPAN.name),
+            TrackerEntity(id = 1L, name = "=Run, Morning", mode = TrackerMode.SPAN.name),
         )
         val records = listOf(
             TimestampRecordEntity(
@@ -85,22 +91,17 @@ class BackupManagerTest {
                 startTimestamp = 1_700_000_000_000L,
                 endTimestamp = 1_700_000_900_000L,
                 deltaDurationMs = 900_000L,
-                note = "Felt \"great\",\nfast pace",
+                note = "+SUM(A1:A2), \"fast\"\npace",
             ),
         )
 
         val csv = BackupManager.exportToCsv(trackers, records)
-        val parsed = BackupManager.parseCsv(csv)
-
-        assertEquals(1, parsed.size)
-        assertEquals("Run, Morning", parsed[0].name)
-        assertEquals(1, parsed[0].records.size)
-        assertEquals(900_000L, parsed[0].records[0].deltaDurationMs)
-        assertEquals("Felt \"great\",\nfast pace", parsed[0].records[0].note)
+        assertTrue(csv.contains("\"'=Run, Morning\""))
+        assertTrue(csv.contains("\"'+SUM(A1:A2), \"\"fast\"\"\npace\""))
     }
 
     @Test
-    fun jsonImportDropsInvertedRangesAndClampsNegativeDelta() {
+    fun jsonImportDropsInvertedAndOutOfRangeTimestampsAndDerivesDelta() {
         val raw = """
             {
               "app": "SimpleTimeLog",
@@ -111,7 +112,8 @@ class BackupManagerTest {
                   "mode": "SPAN",
                   "records": [
                     { "startTimestamp": 50000, "endTimestamp": 40000, "deltaDurationMs": -10000 },
-                    { "startTimestamp": 10000, "endTimestamp": 70000, "deltaDurationMs": -500 }
+                    { "startTimestamp": -100, "endTimestamp": 50000 },
+                    { "startTimestamp": 10000, "endTimestamp": 70000, "deltaDurationMs": 9999999999 }
                   ]
                 }
               ]
@@ -124,18 +126,30 @@ class BackupManagerTest {
         assertEquals(60_000L, parsed[0].records[0].deltaDurationMs)
     }
 
-    @Test
-    fun csvImportDropsInvertedRangesAndClampsNegativeDelta() {
+    @Test(expected = IllegalArgumentException::class)
+    fun jsonImportRejectsUnsupportedFutureSchemaVersion() {
         val raw = """
-            tracker_name,tracker_mode,start_iso,end_iso,duration_ms,note
-            Run,SPAN,50000,40000,-10000,bad
-            Run,SPAN,10000,70000,-500,fixed
+            {
+              "app": "SimpleTimeLog",
+              "schemaVersion": 99,
+              "trackers": []
+            }
         """.trimIndent()
+        BackupManager.parseJson(raw)
+    }
 
-        val parsed = BackupManager.parseCsv(raw)
-        assertEquals(1, parsed.size)
-        assertEquals(1, parsed[0].records.size)
-        assertEquals(60_000L, parsed[0].records[0].deltaDurationMs)
-        assertEquals("fixed", parsed[0].records[0].note)
+    @Test
+    fun readBoundedUtf8AcceptsWithinLimitAndRejectsOversizedStreams() {
+        val ok = ByteArrayInputStream("hello".toByteArray(Charsets.UTF_8))
+        assertEquals("hello", BackupManager.readBoundedUtf8(ok, maxBytes = 10))
+
+        val tooBig = ByteArrayInputStream("0123456789ABCDEF".toByteArray(Charsets.UTF_8))
+        var threw = false
+        try {
+            BackupManager.readBoundedUtf8(tooBig, maxBytes = 10)
+        } catch (_: IOException) {
+            threw = true
+        }
+        assertTrue(threw)
     }
 }
