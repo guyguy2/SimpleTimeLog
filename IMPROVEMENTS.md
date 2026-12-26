@@ -1,3 +1,5 @@
+> **Historical Archive (Pre-Rebrand):** This report documents the pre-rebrand `DeltaTime` codebase prior to the `Simple Time Log` 1.0+ release and is kept for historical reference only. Current architecture, standards, and release status live in `AGENTS.md` and `README.md`.
+
 # DeltaTime - Codebase Improvement Report
 
 ## 0. Status (last updated 2026-09-12, after Wave 1)

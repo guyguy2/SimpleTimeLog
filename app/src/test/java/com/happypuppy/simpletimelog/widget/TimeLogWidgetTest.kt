@@ -50,4 +50,34 @@ class TimeLogWidgetTest {
             selectWidgetTrackers(trackers, TrackerSortOrder.RECENT).map { it.name },
         )
     }
+
+    @Test
+    fun maxTrackersForWidgetHeightScalesUpWhenWidgetIsResizedTaller() {
+        assertEquals(3, maxTrackersForWidgetHeight(110f))
+        assertEquals(3, maxTrackersForWidgetHeight(179f))
+        assertEquals(4, maxTrackersForWidgetHeight(180f))
+        assertEquals(4, maxTrackersForWidgetHeight(249f))
+        assertEquals(5, maxTrackersForWidgetHeight(250f))
+        assertEquals(5, maxTrackersForWidgetHeight(340f))
+    }
+
+    @Test
+    fun selectWidgetTrackersRespectsCustomMaxCount() {
+        val trackers = (1..6).map { idx ->
+            tracker(idx.toLong(), "Tracker $idx", sortOrder = idx)
+        }
+
+        assertEquals(
+            listOf("Tracker 1", "Tracker 2", "Tracker 3", "Tracker 4", "Tracker 5"),
+            selectWidgetTrackers(trackers, TrackerSortOrder.MANUAL, maxCount = 5).map { it.name },
+        )
+        assertEquals(
+            listOf("Tracker 1", "Tracker 2"),
+            selectWidgetTrackers(trackers, TrackerSortOrder.MANUAL, maxCount = 2).map { it.name },
+        )
+        assertEquals(
+            emptyList<String>(),
+            selectWidgetTrackers(trackers, TrackerSortOrder.MANUAL, maxCount = 0).map { it.name },
+        )
+    }
 }

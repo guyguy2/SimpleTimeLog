@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -165,6 +167,7 @@ fun TimelineScreen(
     val isFiltered = filterTrackerIds.isNotEmpty() || selectedRange != TimelineRange.ALL || searchQuery.isNotBlank()
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.surface,
         floatingActionButton = {
             FloatingActionButton(onClick = { showAddDialog = true }) {
@@ -181,7 +184,8 @@ fun TimelineScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = AppSpacing.maxContentWidth)
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .imePadding(),
             ) {
                 if (searchVisible) {
                     OutlinedTextField(
@@ -210,6 +214,10 @@ fun TimelineScreen(
                 }
 
                 when {
+                    !hasLoadedTimeline -> {
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
+
                     dayGroups.isEmpty() -> {
                         Box(
                             modifier = Modifier
@@ -409,6 +417,7 @@ private fun TimelineContent(
                 ) { event ->
                     TimelineEventRow(
                         event = event,
+                        today = today,
                         spineColor = spineColor,
                         runningAlphaProvider = runningAlphaProvider,
                         use24Hour = use24Hour,
@@ -455,7 +464,12 @@ private fun FilterChipRow(
                             Spacer(modifier = Modifier.width(6.dp))
                         }
                         if (tracker.emoji != null) {
-                            Text(text = tracker.emoji, modifier = Modifier.padding(end = 4.dp))
+                            Text(
+                                text = tracker.emoji,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .clearAndSetSemantics {},
+                            )
                         }
                         Text(text = tracker.name)
                     }
@@ -509,6 +523,7 @@ private fun DayHeader(
 @Composable
 private fun TimelineEventRow(
     event: TimelineEvent,
+    today: LocalDate,
     spineColor: Color,
     runningAlphaProvider: () -> Float,
     use24Hour: Boolean,
@@ -517,7 +532,7 @@ private fun TimelineEventRow(
     val isRunning = event.record.isRunning
     val isCompleted = !isRunning
     val nodeColor = parseColorHex(event.trackerColorHex) ?: MaterialTheme.colorScheme.primary
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = remember(today) { ZoneId.systemDefault() }
 
     val density = LocalDensity.current
     val spineXPx = with(density) { SPINE_X.toPx() }

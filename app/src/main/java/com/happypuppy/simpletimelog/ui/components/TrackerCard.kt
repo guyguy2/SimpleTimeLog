@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -54,18 +55,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +85,7 @@ import com.happypuppy.simpletimelog.ui.shared.darkModeCardBorder
 import com.happypuppy.simpletimelog.ui.theme.tabular
 import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.util.formatStartTime
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.time.Duration
 
@@ -93,6 +99,10 @@ fun TrackerCard(
     onOpenOptions: () -> Unit,
     modifier: Modifier = Modifier,
     isHighlighted: Boolean = false,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    extraCustomActions: List<CustomAccessibilityAction> = emptyList(),
+    today: LocalDate = LocalDate.now(),
     onAssignQuickLog: (() -> Unit)? = null,
     showReorderButtons: Boolean = false,
     canMoveUp: Boolean = false,
@@ -127,12 +137,11 @@ fun TrackerCard(
 
     val baseContainer = MaterialTheme.colorScheme.surfaceContainerLow
     val highlightContainer = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    val containerColor = lerp(baseContainer, highlightContainer, highlightProgress.value)
 
     // One-shot ring burst trigger on completion or instant stamp (never on initial composition).
     val completionMarker = tracker.lastEndTimestamp ?: tracker.lastTimestamp
     var lastObservedCompletion by remember(tracker.id) { mutableStateOf(completionMarker) }
-    var burstEpoch by remember(tracker.id) { mutableStateOf(0) }
+    var burstEpoch by remember(tracker.id) { mutableIntStateOf(0) }
     LaunchedEffect(completionMarker) {
         if (completionMarker != null && completionMarker != lastObservedCompletion) {
             burstEpoch++
@@ -150,13 +159,23 @@ fun TrackerCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         border = darkModeCardBorder(),
-        color = containerColor,
+        color = baseContainer,
         tonalElevation = effectiveElevation,
         shadowElevation = effectiveElevation,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .drawBehind {
+                    val p = highlightProgress.value
+                    if (p > 0f) {
+                        drawRect(highlightContainer.copy(alpha = highlightContainer.alpha * p))
+                    }
+                }
+                .semantics {
+                    if (selectionMode) selected = isSelected
+                    if (extraCustomActions.isNotEmpty()) customActions = extraCustomActions
+                }
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -178,6 +197,24 @@ fun TrackerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f),
                 ) {
+                    if (selectionMode) {
+                        Icon(
+                            imageVector = if (isSelected) {
+                                Icons.Rounded.CheckCircle
+                            } else {
+                                Icons.Rounded.RadioButtonUnchecked
+                            },
+                            contentDescription = null,
+                            tint = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier
+                                .padding(end = AppSpacing.sm)
+                                .size(22.dp),
+                        )
+                    }
                     if (tracker.emoji != null) {
                         Text(
                             text = tracker.emoji,
@@ -246,6 +283,7 @@ fun TrackerCard(
                     tracker.lastTimestamp,
                     tracker.lastEndTimestamp,
                     use24Hour,
+                    today,
                 ) {
                     DeltaDisplaySnapshot(
                         deltaText = formatDuration(tracker.lastDelta),
@@ -254,6 +292,7 @@ fun TrackerCard(
                                 start = tracker.lastTimestamp,
                                 end = tracker.lastEndTimestamp,
                                 use24Hour = use24Hour,
+                                today = today,
                             )
                         } else {
                             null
@@ -566,9 +605,10 @@ private fun ToggleActionButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier.padding(start = AppSpacing.xs),
     ) {
-        if (!reducedMotion && burstProgress.value < 1f) {
+        if (!reducedMotion && burstEpoch > 0) {
             Canvas(modifier = Modifier.size(AppSpacing.minTouchTarget)) {
                 val p = burstProgress.value
+                if (p >= 1f) return@Canvas
                 val radius = size.minDimension * (0.42f + 0.36f * p)
                 drawCircle(
                     color = burstColor.copy(alpha = 0.38f * (1f - p)),

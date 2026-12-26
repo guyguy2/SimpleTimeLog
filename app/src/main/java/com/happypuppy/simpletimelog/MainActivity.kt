@@ -20,9 +20,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -67,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,6 +108,7 @@ import com.happypuppy.simpletimelog.ui.theme.tabular
 import com.happypuppy.simpletimelog.ui.util.resolveUse24Hour
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.collectLatest
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -233,8 +240,7 @@ fun SimpleTimeLogApp(
     }
 
     LaunchedEffect(viewModel, resources) {
-        viewModel.snackbarFeedback.collect { feedback ->
-            snackbarHostState.currentSnackbarData?.dismiss()
+        viewModel.snackbarFeedback.collectLatest { feedback ->
             val actionLabel = feedback.resolvedActionLabel?.asString(resources)
             val onAction = feedback.resolvedOnAction
             val result = snackbarHostState.showSnackbar(
@@ -287,12 +293,18 @@ fun SimpleTimeLogApp(
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             containerColor = MaterialTheme.colorScheme.surface,
             snackbarHost = {
+                val snackbarBottomPadding = when {
+                    currentDestination == ROUTE_TRACKERS -> 140.dp
+                    isTopLevelTab -> 88.dp
+                    else -> 16.dp
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = if (isTopLevelTab) 88.dp else 16.dp),
+                        .padding(bottom = snackbarBottomPadding),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     SnackbarHost(snackbarHostState)
@@ -445,7 +457,8 @@ fun SimpleTimeLogApp(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
             ) {
                 if (isTopLevelTab && useRail) {
                     NavigationRail {
@@ -550,8 +563,15 @@ fun SimpleTimeLogApp(
 
         if (showDeleteConfirmation && selectedIds.isNotEmpty()) {
             AppConfirmationDialog(
-                title = stringResource(R.string.dialog_delete_selected_title, selectedIds.size),
-                message = stringResource(R.string.dialog_delete_selected_message),
+                title = pluralStringResource(
+                    R.plurals.dialog_delete_selected_title,
+                    selectedIds.size,
+                    selectedIds.size,
+                ),
+                message = pluralStringResource(
+                    R.plurals.dialog_delete_selected_message,
+                    selectedIds.size,
+                ),
                 confirmLabel = stringResource(R.string.action_delete),
                 dismissLabel = stringResource(R.string.action_cancel),
                 isDestructive = true,

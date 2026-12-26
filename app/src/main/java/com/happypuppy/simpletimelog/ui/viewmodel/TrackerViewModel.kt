@@ -1,5 +1,6 @@
 package com.happypuppy.simpletimelog.ui.viewmodel
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -7,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.happypuppy.simpletimelog.BuildConfig
 import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.audio.SoundCue
+import com.happypuppy.simpletimelog.data.repository.DocumentStorageHelper
 import com.happypuppy.simpletimelog.data.repository.ImportSummary
 import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
 import com.happypuppy.simpletimelog.data.repository.ToggleOutcome
@@ -24,6 +26,8 @@ import com.happypuppy.simpletimelog.widget.GlanceWidgetUpdater
 import com.happypuppy.simpletimelog.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +41,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 data class SnackbarFeedback(
@@ -56,7 +63,9 @@ class TrackerViewModel internal constructor(
     private val repository: TrackerRepository,
     private val themePreferencesRepository: ThemePreferencesRepository,
     private val widgetUpdater: WidgetUpdater,
+    private val documentStorageHelper: DocumentStorageHelper,
     private val savedStateHandle: SavedStateHandle,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     @Inject
@@ -64,12 +73,15 @@ class TrackerViewModel internal constructor(
         repository: TrackerRepository,
         themePreferencesRepository: ThemePreferencesRepository,
         widgetUpdater: GlanceWidgetUpdater,
+        documentStorageHelper: DocumentStorageHelper,
         savedStateHandle: SavedStateHandle,
     ) : this(
         repository = repository,
         themePreferencesRepository = themePreferencesRepository,
         widgetUpdater = widgetUpdater as WidgetUpdater,
+        documentStorageHelper = documentStorageHelper,
         savedStateHandle = savedStateHandle,
+        ioDispatcher = Dispatchers.IO,
     )
 
     private val _snackbarFeedback = Channel<SnackbarFeedback>(Channel.BUFFERED)
@@ -112,7 +124,17 @@ class TrackerViewModel internal constructor(
         }
     }
 
+    private val lastWidgetNotifiedDate = AtomicReference<LocalDate?>(null)
+
     val currentDate: StateFlow<LocalDate> = repository.observeCurrentDate()
+        .onEach { date ->
+            val previous = lastWidgetNotifiedDate.getAndSet(date)
+            if (previous != null && previous != date) {
+                safeLaunch("Failed to refresh widget") {
+                    widgetUpdater.refresh()
+                }
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -518,6 +540,53 @@ class TrackerViewModel internal constructor(
     suspend fun buildJsonBackup(): Pair<String, Int> = repository.exportJson()
 
     suspend fun buildCsvExport(): Pair<String, Int> = repository.exportCsv()
+
+    fun exportJsonToUri(uri: Uri) = safeLaunch(
+        logTagMessage = "Could not export JSON file",
+        errorText = UiText.StringResource(R.string.msg_export_error),
+    ) {
+        val count = withContext(ioDispatcher) {
+            val (json, recordCount) = repository.exportJson()
+            documentStorageHelper.writeUtf8(uri, json)
+            recordCount
+        }
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_export_success, listOf(count))),
+        )
+    }
+
+    fun exportCsvToUri(uri: Uri) = safeLaunch(
+        logTagMessage = "Could not export CSV file",
+        errorText = UiText.StringResource(R.string.msg_export_error),
+    ) {
+        val count = withContext(ioDispatcher) {
+            val (csv, recordCount) = repository.exportCsv()
+            documentStorageHelper.writeUtf8(uri, csv)
+            recordCount
+        }
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_export_success, listOf(count))),
+        )
+    }
+
+    fun importJsonFromUri(uri: Uri) = safeLaunch(
+        logTagMessage = "Could not import JSON file",
+        errorText = UiText.StringResource(R.string.msg_import_error),
+    ) {
+        val content = withContext(ioDispatcher) {
+            documentStorageHelper.readBoundedUtf8(uri)
+        } ?: throw IOException("Unable to read import document")
+        val summary: ImportSummary = repository.importJson(content)
+        widgetUpdater.refresh()
+        _snackbarFeedback.send(
+            SnackbarFeedback(
+                UiText.StringResource(
+                    R.string.msg_import_success,
+                    listOf(summary.trackersImported, summary.recordsImported),
+                ),
+            ),
+        )
+    }
 
     fun importJson(raw: String) = safeLaunch(
         logTagMessage = "Could not import JSON file",

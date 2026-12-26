@@ -2,7 +2,6 @@ package com.happypuppy.simpletimelog.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,17 +17,18 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
 import com.happypuppy.simpletimelog.ui.shared.LocalHapticsEnabled
@@ -49,29 +49,39 @@ fun SwipeableTrackerCard(
     onOpenHistory: () -> Unit,
     onArchive: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable (customActions: List<CustomAccessibilityAction>) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
+    val currentOnOpenHistory by rememberUpdatedState(onOpenHistory)
+    val currentOnArchive by rememberUpdatedState(onArchive)
     val dismissState = rememberSwipeToDismissBoxState()
+
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
 
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                if (enabled) {
-                    if (hapticsEnabled) {
+                if (currentEnabled) {
+                    if (currentHapticsEnabled) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
-                    onOpenHistory()
+                    currentOnOpenHistory()
                 }
                 dismissState.snapTo(SwipeToDismissBoxValue.Settled)
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                if (enabled) {
-                    if (hapticsEnabled) {
+                if (currentEnabled) {
+                    if (currentHapticsEnabled) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
-                    onArchive()
+                    currentOnArchive()
                 }
                 dismissState.snapTo(SwipeToDismissBoxValue.Settled)
             }
@@ -81,19 +91,21 @@ fun SwipeableTrackerCard(
 
     val historyLabel = stringResource(R.string.mgmt_view_history)
     val archiveLabel = stringResource(R.string.mgmt_archive_tracker)
-    val a11yActions = if (enabled) {
-        listOf(
-            CustomAccessibilityAction(historyLabel) {
-                onOpenHistory()
-                true
-            },
-            CustomAccessibilityAction(archiveLabel) {
-                onArchive()
-                true
-            },
-        )
-    } else {
-        emptyList()
+    val a11yActions = remember(enabled, historyLabel, archiveLabel) {
+        if (enabled) {
+            listOf(
+                CustomAccessibilityAction(historyLabel) {
+                    currentOnOpenHistory()
+                    true
+                },
+                CustomAccessibilityAction(archiveLabel) {
+                    currentOnArchive()
+                    true
+                },
+            )
+        } else {
+            emptyList()
+        }
     }
 
     SwipeToDismissBox(
@@ -107,12 +119,8 @@ fun SwipeableTrackerCard(
                 targetValue = dismissState.targetValue,
             )
         },
-        modifier = modifier.semantics {
-            if (a11yActions.isNotEmpty()) {
-                customActions = a11yActions
-            }
-        },
-        content = { content() },
+        modifier = modifier,
+        content = { content(a11yActions) },
     )
 }
 
@@ -161,7 +169,9 @@ private fun SwipeActionBackground(
         modifier = Modifier
             .fillMaxSize()
             .clip(MaterialTheme.shapes.large)
-            .background(if (reducedMotion) targetBg else backgroundColor)
+            .drawBehind {
+                drawRect(if (reducedMotion) targetBg else backgroundColor)
+            }
             .padding(horizontal = AppSpacing.xl),
         contentAlignment = alignment,
     ) {

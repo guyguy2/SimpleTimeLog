@@ -2,7 +2,7 @@
 
 Log start-to-end durations and quick one-tap timestamps for recurring activities without a ticking stopwatch. Built for Android with Jetpack Compose, Material 3, Room, DataStore, and Jetpack Glance.
 
-*Status: Production `1.0.0` submitted to Google Play (2026-12-26); local `1.1.0` work in progress.*
+*Status: Production `1.1.2` released to Google Play (2026-12-26).*
 
 ## Features
 

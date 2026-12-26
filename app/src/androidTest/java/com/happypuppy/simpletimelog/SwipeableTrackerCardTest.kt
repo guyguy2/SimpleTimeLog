@@ -1,5 +1,9 @@
 package com.happypuppy.simpletimelog
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -12,6 +16,8 @@ import com.happypuppy.simpletimelog.ui.components.SwipeableTrackerCard
 import com.happypuppy.simpletimelog.ui.components.TrackerCard
 import com.happypuppy.simpletimelog.ui.theme.SimpleTimeLogTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,10 +52,11 @@ class SwipeableTrackerCardTest {
                     enabled = true,
                     onOpenHistory = { historyCount++ },
                     onArchive = { archiveCount++ },
-                ) {
+                ) { a11yActions ->
                     TrackerCard(
                         tracker = sampleTracker,
                         use24Hour = true,
+                        extraCustomActions = a11yActions,
                         onClick = {},
                         onLongClick = {},
                         onOpenOptions = {},
@@ -76,10 +83,11 @@ class SwipeableTrackerCardTest {
                     enabled = true,
                     onOpenHistory = { historyCount++ },
                     onArchive = { archiveCount++ },
-                ) {
+                ) { a11yActions ->
                     TrackerCard(
                         tracker = sampleTracker,
                         use24Hour = true,
+                        extraCustomActions = a11yActions,
                         onClick = {},
                         onLongClick = {},
                         onOpenOptions = {},
@@ -96,6 +104,76 @@ class SwipeableTrackerCardTest {
     }
 
     @Test
+    fun consecutiveSwipes_bothInvokeCallbacksAndReset() {
+        var historyCount = 0
+        var archiveCount = 0
+
+        composeTestRule.setContent {
+            SimpleTimeLogTheme {
+                SwipeableTrackerCard(
+                    enabled = true,
+                    onOpenHistory = { historyCount++ },
+                    onArchive = { archiveCount++ },
+                ) { a11yActions ->
+                    TrackerCard(
+                        tracker = sampleTracker,
+                        use24Hour = true,
+                        extraCustomActions = a11yActions,
+                        onClick = {},
+                        onLongClick = {},
+                        onOpenOptions = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Commute Swipe Test").performTouchInput { swipeRight() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Commute Swipe Test").performTouchInput { swipeLeft() }
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, historyCount)
+        assertEquals(1, archiveCount)
+    }
+
+    @Test
+    fun customAccessibilityActions_attachedToTrackerCardNodeAndInvokeCallbacks() {
+        var historyCount = 0
+        var archiveCount = 0
+
+        composeTestRule.setContent {
+            SimpleTimeLogTheme {
+                SwipeableTrackerCard(
+                    enabled = true,
+                    onOpenHistory = { historyCount++ },
+                    onArchive = { archiveCount++ },
+                ) { a11yActions ->
+                    TrackerCard(
+                        tracker = sampleTracker,
+                        use24Hour = true,
+                        extraCustomActions = a11yActions,
+                        onClick = {},
+                        onLongClick = {},
+                        onOpenOptions = {},
+                    )
+                }
+            }
+        }
+
+        val cardNode = composeTestRule
+            .onNode(hasClickAction() and hasText("Commute Swipe Test"))
+            .fetchSemanticsNode()
+        val actions = cardNode.config.getOrNull(SemanticsActions.CustomActions)
+        assertNotNull(actions)
+        assertEquals(2, actions!!.size)
+
+        assertTrue(actions[0].action())
+        assertTrue(actions[1].action())
+        assertEquals(1, historyCount)
+        assertEquals(1, archiveCount)
+    }
+
+    @Test
     fun whenDisabled_swipesDoNotInvokeCallbacks() {
         var historyCount = 0
         var archiveCount = 0
@@ -106,10 +184,11 @@ class SwipeableTrackerCardTest {
                     enabled = false,
                     onOpenHistory = { historyCount++ },
                     onArchive = { archiveCount++ },
-                ) {
+                ) { a11yActions ->
                     TrackerCard(
                         tracker = sampleTracker,
                         use24Hour = true,
+                        extraCustomActions = a11yActions,
                         onClick = {},
                         onLongClick = {},
                         onOpenOptions = {},
@@ -117,6 +196,12 @@ class SwipeableTrackerCardTest {
                 }
             }
         }
+
+        val cardNode = composeTestRule
+            .onNode(hasClickAction() and hasText("Commute Swipe Test"))
+            .fetchSemanticsNode()
+        val actions = cardNode.config.getOrNull(SemanticsActions.CustomActions)
+        assertTrue(actions.isNullOrEmpty())
 
         composeTestRule.onNodeWithText("Commute Swipe Test").performTouchInput { swipeRight() }
         composeTestRule.onNodeWithText("Commute Swipe Test").performTouchInput { swipeLeft() }

@@ -74,6 +74,9 @@ interface TimestampRecordDao {
     @Update
     suspend fun updateRecord(record: TimestampRecordEntity)
 
+    @Query("UPDATE timestamp_records SET note = :note WHERE id = :id")
+    suspend fun updateNote(id: Long, note: String?)
+
     @Delete
     suspend fun deleteRecord(record: TimestampRecordEntity)
 
@@ -88,7 +91,7 @@ interface TimestampRecordDao {
 
     @Query(
         "UPDATE timestamp_records " +
-            "SET endTimestamp = :endTime, " +
+            "SET endTimestamp = MAX(startTimestamp, :endTime), " +
             "    deltaDurationMs = MAX(0, :endTime - startTimestamp) " +
             "WHERE endTimestamp IS NULL " +
             "  AND trackerId IN (SELECT id FROM trackers WHERE isArchived = 0)"
@@ -97,7 +100,7 @@ interface TimestampRecordDao {
 
     @Query(
         "UPDATE timestamp_records " +
-            "SET endTimestamp = :endTime, " +
+            "SET endTimestamp = MAX(startTimestamp, :endTime), " +
             "    deltaDurationMs = MAX(0, :endTime - startTimestamp) " +
             "WHERE trackerId = :trackerId AND endTimestamp IS NULL"
     )
@@ -105,7 +108,7 @@ interface TimestampRecordDao {
 
     @Query(
         "UPDATE timestamp_records " +
-            "SET endTimestamp = :endTime, " +
+            "SET endTimestamp = MAX(startTimestamp, :endTime), " +
             "    deltaDurationMs = MAX(0, :endTime - startTimestamp) " +
             "WHERE trackerId IN (:trackerIds) AND endTimestamp IS NULL"
     )

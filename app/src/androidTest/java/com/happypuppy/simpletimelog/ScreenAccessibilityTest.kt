@@ -1,17 +1,23 @@
 package com.happypuppy.simpletimelog
 
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -102,7 +108,7 @@ class ScreenAccessibilityTest {
         val createLabel = composeRule.activity.getString(R.string.action_create)
 
         composeRule.onNodeWithContentDescription(addCd).performClick()
-        composeRule.onNodeWithContentDescription(customLabel).performClick()
+        composeRule.onNodeWithText(customLabel).performClick()
         checkAllWindows()
 
         composeRule.onNodeWithText(fieldName).performTextInput("Audit Run")
@@ -153,5 +159,56 @@ class ScreenAccessibilityTest {
             composeRule.onAllNodesWithText("Errand").fetchSemanticsNodes().isNotEmpty()
         }
         checkAllWindows()
+    }
+
+    @Test
+    fun managementSheetSortMenuAndSelection_exposeSemanticsAndPassAccessibilityChecks() {
+        val addCd = composeRule.activity.getString(R.string.cd_add_tracker)
+        val customLabel = composeRule.activity.getString(R.string.preset_custom)
+        val fieldName = composeRule.activity.getString(R.string.field_name)
+        val createLabel = composeRule.activity.getString(R.string.action_create)
+        val optionsCd = composeRule.activity.getString(R.string.cd_tracker_options)
+        val deleteTrackerLabel = composeRule.activity.getString(R.string.mgmt_delete_tracker)
+        val sortCd = composeRule.activity.getString(R.string.cd_sort_trackers)
+        val sortNameLabel = composeRule.activity.getString(R.string.sort_name)
+        val exitSelectionCd = composeRule.activity.getString(R.string.cd_exit_selection)
+
+        composeRule.onNodeWithContentDescription(addCd).performClick()
+        composeRule.onNodeWithText(customLabel).performClick()
+        composeRule.onNodeWithText(fieldName).performTextInput("Mgmt Audit")
+        composeRule.onNodeWithText(createLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Mgmt Audit").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify TrackerManagementSheet is scrollable and Delete tracker is reachable.
+        composeRule.onAllNodesWithContentDescription(optionsCd).onFirst().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(deleteTrackerLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(deleteTrackerLabel).performScrollTo().assertExists()
+        checkAllWindows()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        // Verify sort menu items expose selected semantics.
+        composeRule.onNodeWithContentDescription(sortCd).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(sortNameLabel).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(sortCd).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(sortNameLabel).assertIsSelected()
+        checkAllWindows()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        // Verify multi-select exposes selected semantics on the tracker card.
+        composeRule.onNode(hasText("Mgmt Audit") and hasClickAction())
+            .performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("Mgmt Audit") and hasClickAction()).assertIsSelected()
+        checkAllWindows()
+        composeRule.onNodeWithContentDescription(exitSelectionCd).performClick()
     }
 }

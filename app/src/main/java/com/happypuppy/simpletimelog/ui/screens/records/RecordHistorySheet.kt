@@ -53,6 +53,7 @@ import com.happypuppy.simpletimelog.ui.theme.tabular
 import com.happypuppy.simpletimelog.ui.util.formatDateTime
 import com.happypuppy.simpletimelog.ui.util.formatSpanRange
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
+import java.time.LocalDate
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +66,7 @@ fun RecordHistorySheet(
 ) {
     val records by viewModel.getRecordsForTracker(tracker.id)
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val today by viewModel.currentDate.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // W1-O3: store record IDs in rememberSaveable so dialogs survive rotation cleanly.
@@ -146,6 +148,7 @@ fun RecordHistorySheet(
                     items(records, key = { it.id }) { record ->
                         RecordRow(
                             record = record,
+                            today = today,
                             use24Hour = use24Hour,
                             onEdit = { recordIdToEdit = record.id },
                             onDelete = { recordIdToDelete = record.id },
@@ -204,21 +207,23 @@ fun RecordHistorySheet(
 @Composable
 private fun RecordRow(
     record: TimestampRecord,
+    today: LocalDate,
     use24Hour: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val zone = remember { ZoneId.systemDefault() }
-    val startFormatted = remember(record.startTimestamp, use24Hour) {
+    val zone = remember(today) { ZoneId.systemDefault() }
+    val startFormatted = remember(record.startTimestamp, zone, use24Hour) {
         formatDateTime(record.startTimestamp, zone, use24Hour)
     }
-    val spanRangeText = remember(record.startTimestamp, record.endTimestamp, use24Hour) {
+    val spanRangeText = remember(record.startTimestamp, record.endTimestamp, zone, use24Hour, today) {
         record.endTimestamp?.let { end ->
             formatSpanRange(
                 start = record.startTimestamp,
                 end = end,
                 zone = zone,
                 use24Hour = use24Hour,
+                today = today,
             )
         }
     }

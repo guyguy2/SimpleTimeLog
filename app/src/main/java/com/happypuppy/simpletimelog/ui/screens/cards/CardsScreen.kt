@@ -24,11 +24,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -68,16 +71,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -108,6 +115,7 @@ fun TrackersScreen(
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     val hasLoadedTrackers by viewModel.hasLoadedTrackers.collectAsStateWithLifecycle()
+    val today by viewModel.currentDate.collectAsStateWithLifecycle()
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
     val highlightedTrackerId by viewModel.highlightedTrackerId.collectAsStateWithLifecycle()
@@ -177,6 +185,7 @@ fun TrackersScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.surface,
         floatingActionButton = {
             FabMenu(
@@ -204,7 +213,8 @@ fun TrackersScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = AppSpacing.maxContentWidth)
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .imePadding(),
             ) {
                 if (searchVisible) {
                     OutlinedTextField(
@@ -250,6 +260,10 @@ fun TrackersScreen(
                 }
 
                 when {
+                    !hasLoadedTrackers -> {
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
+
                     trackers.isEmpty() -> {
                         Box(
                             modifier = Modifier
@@ -344,11 +358,15 @@ fun TrackersScreen(
                                     onOpenHistory = { historyTrackerId = tracker.id },
                                     onArchive = { viewModel.archiveTracker(tracker.id) },
                                     modifier = Modifier.animateItem(),
-                                ) {
+                                ) { a11yActions ->
                                     TrackerCard(
                                         tracker = tracker,
                                         use24Hour = use24Hour,
                                         isHighlighted = highlightedTrackerId == tracker.id,
+                                        selectionMode = selectionMode,
+                                        isSelected = isSelected,
+                                        extraCustomActions = a11yActions,
+                                        today = today,
                                         onClick = {
                                             if (selectionMode) {
                                                 if (hapticsEnabled) {
@@ -422,7 +440,11 @@ fun TrackersScreen(
         if (showStopAllDialog) {
             AppConfirmationDialog(
                 title = stringResource(R.string.dialog_stop_all_title),
-                message = stringResource(R.string.dialog_stop_all_message, totalRunningCount),
+                message = pluralStringResource(
+                    R.plurals.dialog_stop_all_message,
+                    totalRunningCount,
+                    totalRunningCount,
+                ),
                 confirmLabel = stringResource(R.string.action_stop_all),
                 dismissLabel = stringResource(R.string.action_cancel),
                 isDestructive = true,
@@ -560,14 +582,19 @@ private fun TrackersHeaderBar(
                         TrackerSortOrder.MOST_USED to stringResource(R.string.sort_most_used),
                     )
                     options.forEach { (order, label) ->
+                        val isOptionSelected = sortOrder == order
                         DropdownMenuItem(
                             text = { Text(label) },
-                            trailingIcon = if (sortOrder == order) {
+                            trailingIcon = if (isOptionSelected) {
                                 { Icon(Icons.Rounded.Check, contentDescription = null) }
                             } else {
                                 null
                             },
                             onClick = { onSortOrderSelected(order) },
+                            modifier = Modifier.semantics {
+                                selected = isOptionSelected
+                                role = Role.RadioButton
+                            },
                         )
                     }
                 }
@@ -674,11 +701,21 @@ private fun FabMenu(
             onClick = onQuickStart,
         )
 
-        FloatingActionButton(onClick = onToggle) {
+        val fabStateDesc = stringResource(
+            if (expanded) R.string.state_expanded else R.string.state_collapsed,
+        )
+        FloatingActionButton(
+            onClick = onToggle,
+            modifier = Modifier.semantics { stateDescription = fabStateDesc },
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
-                contentDescription = stringResource(R.string.cd_add_tracker),
-                modifier = Modifier.rotate(if (reducedMotion) targetRotation else rotation),
+                contentDescription = stringResource(
+                    if (expanded) R.string.action_close else R.string.cd_add_tracker,
+                ),
+                modifier = Modifier.graphicsLayer {
+                    rotationZ = if (reducedMotion) targetRotation else rotation
+                },
             )
         }
     }
@@ -700,6 +737,11 @@ private fun FabMenuItem(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
+            modifier = Modifier
+                .defaultMinSize(minHeight = AppSpacing.minTouchTarget)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) {},
         ) {
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -713,17 +755,20 @@ private fun FabMenuItem(
                     modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = 6.dp),
                 )
             }
-            SmallFloatingActionButton(
-                onClick = onClick,
-                modifier = Modifier.defaultMinSize(
-                    minWidth = AppSpacing.minTouchTarget,
-                    minHeight = AppSpacing.minTouchTarget,
-                ),
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                tonalElevation = 3.dp,
+                shadowElevation = 2.dp,
+                modifier = Modifier.size(40.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                    )
+                }
             }
         }
     }

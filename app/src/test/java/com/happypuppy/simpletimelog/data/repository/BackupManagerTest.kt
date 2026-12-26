@@ -152,4 +152,86 @@ class BackupManagerTest {
         }
         assertTrue(threw)
     }
+
+    @Test
+    fun jsonImportSkipsNullTrackerName() {
+        val raw = """
+            {
+              "app": "SimpleTimeLog",
+              "schemaVersion": 1,
+              "trackers": [
+                { "name": null, "mode": "SPAN", "records": [] },
+                { "mode": "SPAN", "records": [] },
+                { "name": "Valid", "mode": "SPAN", "records": [] }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BackupManager.parseJson(raw)
+        assertEquals(1, parsed.size)
+        assertEquals("Valid", parsed.single().name)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun jsonImportRejectsExcessiveNestingDepth() {
+        val deeplyNested = "[".repeat(BackupManager.MAX_JSON_DEPTH + 10) +
+            "]".repeat(BackupManager.MAX_JSON_DEPTH + 10)
+        BackupManager.parseJson(deeplyNested)
+    }
+
+    @Test
+    fun jsonImportIgnoresBracketsInsideQuotedStringsAndEscapesWhenCheckingDepth() {
+        val noisyNote = "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{ \"[[[[\\\\\" }}}}"
+        val raw = """
+            {
+              "app": "SimpleTimeLog",
+              "schemaVersion": 1,
+              "trackers": [
+                {
+                  "name": "Commute",
+                  "mode": "SPAN",
+                  "records": [
+                    {
+                      "startTimestamp": 10000,
+                      "endTimestamp": 20000,
+                      "note": "${noisyNote.replace("\\", "\\\\").replace("\"", "\\\"")}"
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BackupManager.parseJson(raw)
+        assertEquals(1, parsed.size)
+        assertEquals(noisyNote, parsed.single().records.single().note)
+    }
+
+    @Test
+    fun jsonImportValidatesOpaqueColorHexAndNormalizesInvalidValuesToNull() {
+        val raw = """
+            {
+              "app": "SimpleTimeLog",
+              "schemaVersion": 1,
+              "trackers": [
+                { "name": "RgbValid", "colorHex": "#2196F3", "records": [] },
+                { "name": "ArgbOpaqueValid", "colorHex": "#ff00aa11", "records": [] },
+                { "name": "TransparentWord", "colorHex": "transparent", "records": [] },
+                { "name": "TransparentHex", "colorHex": "#00000000", "records": [] },
+                { "name": "SemiTransparentHex", "colorHex": "#802196F3", "records": [] },
+                { "name": "InvalidWord", "colorHex": "notacolor", "records": [] },
+                { "name": "ShortHex", "colorHex": "#FFF", "records": [] }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BackupManager.parseJson(raw).associate { it.name to it.colorHex }
+        assertEquals("#2196F3", parsed["RgbValid"])
+        assertEquals("#ff00aa11", parsed["ArgbOpaqueValid"])
+        assertNull(parsed["TransparentWord"])
+        assertNull(parsed["TransparentHex"])
+        assertNull(parsed["SemiTransparentHex"])
+        assertNull(parsed["InvalidWord"])
+        assertNull(parsed["ShortHex"])
+    }
 }

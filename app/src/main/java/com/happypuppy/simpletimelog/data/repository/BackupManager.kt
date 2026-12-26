@@ -41,12 +41,14 @@ object BackupManager {
 
     internal const val BACKUP_SCHEMA_VERSION = 1
     internal const val MAX_IMPORT_BYTES = 10 * 1024 * 1024 // 10 MiB
+    internal const val MAX_JSON_DEPTH = 32
     private const val MIN_VALID_EPOCH_MS = 0L // 1970-01-01T00:00:00Z
     private const val MAX_VALID_EPOCH_MS = 4_133_980_799_000L // 2100-12-31T23:59:59Z
     private const val MAX_TRACKER_NAME_LEN = 120
     private const val MAX_EMOJI_LEN = 16
     private const val MAX_NOTE_LEN = 2_000
     private const val MAX_COLOR_HEX_LEN = 16
+    private val VALID_OPAQUE_COLOR_HEX = Regex("^#([0-9A-Fa-f]{6}|[Ff]{2}[0-9A-Fa-f]{6})$")
 
     /**
      * Reads UTF-8 text from [input] up to [maxBytes], throwing [IOException] if exceeded.
@@ -108,6 +110,7 @@ object BackupManager {
     }
 
     fun parseJson(raw: String): List<BackupTrackerRecord> {
+        validateJsonDepth(raw, MAX_JSON_DEPTH)
         val root = JSONObject(raw)
         if (root.has("schemaVersion") && !root.isNull("schemaVersion")) {
             val version = root.getInt("schemaVersion")
@@ -119,7 +122,11 @@ object BackupManager {
         val result = mutableListOf<BackupTrackerRecord>()
         for (i in 0 until trackersArray.length()) {
             val obj = trackersArray.getJSONObject(i)
-            val name = obj.optString("name", "").trim().take(MAX_TRACKER_NAME_LEN)
+            val name = if (obj.has("name") && !obj.isNull("name")) {
+                obj.optString("name", "").trim().take(MAX_TRACKER_NAME_LEN)
+            } else {
+                ""
+            }
             if (name.isEmpty()) continue
             val emoji = if (obj.has("emoji") && !obj.isNull("emoji")) {
                 obj.getString("emoji").trim().take(MAX_EMOJI_LEN).ifBlank { null }
@@ -127,7 +134,10 @@ object BackupManager {
                 null
             }
             val colorHex = if (obj.has("colorHex") && !obj.isNull("colorHex")) {
-                obj.getString("colorHex").trim().take(MAX_COLOR_HEX_LEN).ifBlank { null }
+                obj.getString("colorHex")
+                    .trim()
+                    .take(MAX_COLOR_HEX_LEN)
+                    .takeIf { VALID_OPAQUE_COLOR_HEX.matches(it) }
             } else {
                 null
             }
@@ -219,6 +229,38 @@ object BackupManager {
             "\"${safe.replace("\"", "\"\"")}\""
         } else {
             safe
+        }
+    }
+
+    private fun validateJsonDepth(raw: String, maxDepth: Int = MAX_JSON_DEPTH) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (ch in raw) {
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{', '[' -> {
+                        depth++
+                        if (depth > maxDepth) {
+                            throw IllegalArgumentException(
+                                "Backup JSON nesting depth exceeds maximum ($maxDepth)",
+                            )
+                        }
+                    }
+                    '}', ']' -> {
+                        if (depth > 0) depth--
+                    }
+                }
+            }
         }
     }
 

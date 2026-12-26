@@ -89,10 +89,6 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
     }
-
-    lint {
-        disable += "Instantiatable"
-    }
 }
 
 // Local / CI policy gate: Google Play requires targetSdk >= 36 for phone/tablet releases.
@@ -151,11 +147,9 @@ dependencies {
 
     // Glance Home-Screen Widget
     implementation(libs.glance.appwidget)
-    implementation(libs.glance.material3)
 
     // Lifecycle & Coroutines
     implementation(libs.lifecycle.runtime.compose)
-    implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
 
     // Testing

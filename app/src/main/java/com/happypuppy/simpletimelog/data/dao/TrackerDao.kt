@@ -41,6 +41,9 @@ interface TrackerDao {
     @Update
     suspend fun updateTrackers(trackers: List<TrackerEntity>)
 
+    @Query("UPDATE trackers SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: Long, sortOrder: Int)
+
     @Delete
     suspend fun deleteTracker(tracker: TrackerEntity)
 

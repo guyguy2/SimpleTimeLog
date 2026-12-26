@@ -15,6 +15,7 @@ import io.mockk.slot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -552,5 +553,203 @@ class TrackerRepositoryTest {
         repo.importParsedTrackers(parsed)
         assertEquals(200_000L, insertedSlot.captured.single().endTimestamp)
         assertEquals(0L, insertedSlot.captured.single().deltaDurationMs)
+    }
+
+    @Test
+    fun reorderTrackersUsesTargetedSortOrderUpdatesInTransaction() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        var transactionCalls = 0
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 1_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+            transactionRunner = { block ->
+                transactionCalls++
+                block()
+            },
+        )
+
+        repo.reorderTrackers(listOf(30L, 10L, 20L))
+        assertEquals(1, transactionCalls)
+        coVerify { trackerDao.updateSortOrder(30L, 0) }
+        coVerify { trackerDao.updateSortOrder(10L, 1) }
+        coVerify { trackerDao.updateSortOrder(20L, 2) }
+        coVerify(exactly = 0) { trackerDao.updateTrackers(any()) }
+    }
+
+    @Test
+    fun updateLastRecordNoteUsesTargetedNoteUpdateInTransaction() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        var transactionCalls = 0
+        coEvery { recordDao.getCompletedRecords(1L, limit = 1) } returns listOf(
+            TimestampRecordEntity(
+                id = 77L,
+                trackerId = 1L,
+                startTimestamp = 1_000L,
+                endTimestamp = 5_000L,
+                deltaDurationMs = 4_000L,
+            ),
+        )
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 6_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+            transactionRunner = { block ->
+                transactionCalls++
+                block()
+            },
+        )
+
+        repo.updateLastRecordNote(1L, "  morning coffee  ")
+        assertEquals(1, transactionCalls)
+        coVerify { recordDao.updateNote(77L, "morning coffee") }
+        coVerify(exactly = 0) { recordDao.updateRecord(any()) }
+    }
+
+    @Test
+    fun stopTrackerAndToggleTrackerClampEndTimestampWhenClockMovesBackward() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val running = TimestampRecordEntity(
+            id = 40L,
+            trackerId = 5L,
+            startTimestamp = 10_000L,
+            endTimestamp = null,
+            deltaDurationMs = null,
+        )
+        coEvery { trackerDao.getTrackerById(5L) } returns TrackerEntity(
+            id = 5L,
+            name = "Commute",
+            mode = TrackerMode.SPAN.name,
+        )
+        coEvery { recordDao.getRunningRecord(5L) } returns running
+        val updatedRecords = mutableListOf<TimestampRecordEntity>()
+        coEvery { recordDao.updateRecord(capture(updatedRecords)) } returns Unit
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 8_000L }, // Earlier than startTimestamp (10_000L)
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        assertTrue(repo.stopTracker(5L))
+        assertEquals(ToggleOutcome.STOPPED, repo.toggleTracker(5L))
+        assertEquals(2, updatedRecords.size)
+        updatedRecords.forEach { rec ->
+            assertEquals(10_000L, rec.endTimestamp)
+            assertEquals(0L, rec.deltaDurationMs)
+        }
+    }
+
+    @Test
+    fun importParsedTrackersKeepsActiveAndArchivedTrackersWithSameNameSeparate() = runTest {
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        val existingActive = TrackerEntity(
+            id = 1L,
+            name = "Commute",
+            isArchived = false,
+            mode = TrackerMode.SPAN.name,
+        )
+        coEvery { trackerDao.getAllTrackersSnapshot() } returns listOf(existingActive)
+        coEvery { recordDao.getAllRecordsSnapshot() } returns emptyList()
+        val insertedTrackers = mutableListOf<TrackerEntity>()
+        coEvery { trackerDao.insertTracker(capture(insertedTrackers)) } returns 2L
+        val insertedBatches = mutableListOf<List<TimestampRecordEntity>>()
+        coEvery { recordDao.insertRecords(capture(insertedBatches)) } returns listOf(100L)
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { 500_000L },
+            dayFlow = MutableStateFlow(LocalDate.parse("2026-12-26")),
+        )
+
+        val parsed = listOf(
+            BackupTrackerRecord(
+                name = "Commute",
+                emoji = null,
+                colorHex = null,
+                mode = TrackerMode.SPAN,
+                isArchived = false,
+                createdAt = 100_000L,
+                sortOrder = 0,
+                records = listOf(
+                    BackupTimestampEntry(10_000L, 20_000L, 10_000L, "active"),
+                ),
+            ),
+            BackupTrackerRecord(
+                name = "Commute",
+                emoji = null,
+                colorHex = null,
+                mode = TrackerMode.SPAN,
+                isArchived = true,
+                createdAt = 100_000L,
+                sortOrder = 1,
+                records = listOf(
+                    BackupTimestampEntry(30_000L, 40_000L, 10_000L, "archived"),
+                ),
+            ),
+        )
+
+        val summary = repo.importParsedTrackers(parsed)
+        assertEquals(1, summary.trackersImported)
+        assertEquals(2, summary.recordsImported)
+        assertEquals(1, insertedTrackers.size)
+        assertTrue(insertedTrackers.single().isArchived)
+        assertEquals(1L, insertedBatches[0].single().trackerId)
+        assertEquals(2L, insertedBatches[1].single().trackerId)
+    }
+
+    @Test
+    fun refreshDayBoundaryReturnsTrueAcrossMidnightEvenAfterFlowResubscribes() = runTest {
+        val day1 = LocalDate.parse("2026-12-24")
+        val day2 = LocalDate.parse("2026-12-25")
+        val dayFlow = MutableStateFlow(day1)
+        var currentNow = Instant.parse("2026-12-24T10:00:00Z").toEpochMilli()
+
+        val trackerDao = mockk<TrackerDao>(relaxed = true)
+        val recordDao = mockk<TimestampRecordDao>(relaxed = true)
+        every { trackerDao.getAllTrackers() } returns MutableStateFlow(emptyList())
+        every { recordDao.observeRecordCount() } returns MutableStateFlow(0)
+        coEvery { recordDao.getTrackerStatsSnapshot(any(), any()) } returns emptyList()
+
+        val repo = TrackerRepository(
+            trackerDao = trackerDao,
+            timestampRecordDao = recordDao,
+            zoneProvider = { utc },
+            nowProvider = { currentNow },
+            dayFlow = dayFlow,
+        )
+
+        // Day 1: ON_START subscribes, ON_RESUME refreshes (same day -> false).
+        repo.getAllTrackers().test {
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertFalse(repo.refreshDayBoundary())
+
+        // Overnight across midnight: Day 2 ON_START re-subscribes BEFORE ON_RESUME calls refreshDayBoundary.
+        dayFlow.value = day2
+        currentNow = Instant.parse("2026-12-25T08:00:00Z").toEpochMilli()
+        repo.getAllTrackers().test {
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        // ON_RESUME must still observe the transition so the widget gets refreshed.
+        assertTrue(repo.refreshDayBoundary())
+        assertFalse(repo.refreshDayBoundary())
     }
 }

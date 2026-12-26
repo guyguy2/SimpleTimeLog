@@ -1,8 +1,5 @@
 package com.happypuppy.simpletimelog.ui.screens.settings
 
-import android.content.ContentResolver
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -31,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -39,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.happypuppy.simpletimelog.R
-import com.happypuppy.simpletimelog.data.repository.BackupManager
 import com.happypuppy.simpletimelog.domain.model.ThemeMode
 import com.happypuppy.simpletimelog.domain.model.TimeFormatPreference
 import com.happypuppy.simpletimelog.ui.shared.AppSpacing
@@ -54,11 +49,7 @@ import com.happypuppy.simpletimelog.ui.shared.SettingsSection
 import com.happypuppy.simpletimelog.ui.shared.SettingsSwitchRow
 import com.happypuppy.simpletimelog.ui.shared.ThemePickerSection
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
 
 @Composable
 fun SettingsScreen(
@@ -69,82 +60,35 @@ fun SettingsScreen(
     onNavigateToAbout: () -> Unit,
 ) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val archivedTrackers by viewModel.archivedTrackers.collectAsStateWithLifecycle()
     val appVersion = remember(context) { AppVersionInfo.getFullVersionInfo(context) }
 
-    val exportErrorMsg = stringResource(R.string.msg_export_error)
-    val importErrorMsg = stringResource(R.string.msg_import_error)
     val linkErrorMsg = stringResource(R.string.about_link_open_error)
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val (json, count) = withContext(Dispatchers.IO) { viewModel.buildJsonBackup() }
-                withContext(Dispatchers.IO) {
-                    val out = context.contentResolver.openOutputStream(uri)
-                        ?: throw IOException("Unable to open output stream for JSON export")
-                    out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                }
-                snackbarHostState.showSnackbar(
-                    resources.getString(R.string.msg_export_success, count),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                snackbarHostState.showSnackbar(exportErrorMsg)
-            }
+        if (uri != null) {
+            viewModel.exportJsonToUri(uri)
         }
     }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val (csv, count) = withContext(Dispatchers.IO) { viewModel.buildCsvExport() }
-                withContext(Dispatchers.IO) {
-                    val out = context.contentResolver.openOutputStream(uri)
-                        ?: throw IOException("Unable to open output stream for CSV export")
-                    out.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
-                }
-                snackbarHostState.showSnackbar(
-                    resources.getString(R.string.msg_export_success, count),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                snackbarHostState.showSnackbar(exportErrorMsg)
-            }
+        if (uri != null) {
+            viewModel.exportCsvToUri(uri)
         }
     }
 
     val importJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val content = withContext(Dispatchers.IO) {
-                    readBoundedImportDocument(context.contentResolver, uri)
-                }
-                if (content != null) {
-                    viewModel.importJson(content)
-                } else {
-                    snackbarHostState.showSnackbar(importErrorMsg)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                snackbarHostState.showSnackbar(importErrorMsg)
-            }
+        if (uri != null) {
+            viewModel.importJsonFromUri(uri)
         }
     }
 
@@ -288,25 +232,5 @@ fun SettingsScreen(
                 textAlign = TextAlign.Center,
             )
         }
-    }
-}
-
-private fun readBoundedImportDocument(
-    contentResolver: ContentResolver,
-    uri: Uri,
-): String? {
-    contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                val reportedSize = cursor.getLong(sizeIdx)
-                if (reportedSize > BackupManager.MAX_IMPORT_BYTES) {
-                    throw IOException("Backup file exceeds maximum supported size")
-                }
-            }
-        }
-    }
-    return contentResolver.openInputStream(uri)?.use { stream ->
-        BackupManager.readBoundedUtf8(stream, BackupManager.MAX_IMPORT_BYTES)
     }
 }

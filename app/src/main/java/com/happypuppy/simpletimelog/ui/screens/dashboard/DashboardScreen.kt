@@ -15,9 +15,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +40,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -84,6 +89,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,6 +124,7 @@ fun InsightsScreen(
     viewModel: TrackerViewModel = hiltViewModel(),
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val hasLoadedTrackers by viewModel.hasLoadedTrackers.collectAsStateWithLifecycle()
     val timelineEvents by viewModel.timelineEvents.collectAsStateWithLifecycle()
     val today by viewModel.currentDate.collectAsStateWithLifecycle()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -172,7 +179,7 @@ fun InsightsScreen(
         }
     }
 
-    val rangedCounts = remember(timelineEvents, chartRange, customStartEpochDay, customEndEpochDay) {
+    val rangedCounts = remember(timelineEvents, chartRange, customStartEpochDay, customEndEpochDay, today) {
         when (chartRange) {
             DashboardRange.All -> null
             DashboardRange.Week, DashboardRange.Month -> {
@@ -217,6 +224,7 @@ fun InsightsScreen(
     val hasAnyRecords = remember(trackers) { trackers.any { it.totalRecords > 0 } }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.surface,
         floatingActionButton = {
             FloatingActionButton(onClick = { showAddDialog = true }) {
@@ -365,7 +373,9 @@ fun InsightsScreen(
                     )
                 }
 
-                if (trackers.isEmpty()) {
+                if (!hasLoadedTrackers) {
+                    // Wait for Room's initial emission before rendering empty state.
+                } else if (trackers.isEmpty()) {
                     item(key = "insights_empty") {
                         val quickLogDefaultName = stringResource(R.string.quick_log_default_name)
                         AppEmptyState(
@@ -450,7 +460,9 @@ fun InsightsScreen(
                             modifier = Modifier.padding(AppSpacing.lg),
                         )
                     },
-                    modifier = Modifier.height(460.dp),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 460.dp),
                 )
             }
         }
@@ -638,6 +650,7 @@ fun ActivityBarChart(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExpandableTrackerRow(
     tracker: Tracker,
@@ -646,8 +659,13 @@ private fun ExpandableTrackerRow(
     onToggleExpand: () -> Unit,
     onToggleTimer: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     val isRunning = tracker.state is TrackerState.Running
     val isInstant = tracker.mode == TrackerMode.INSTANT
+    val expandStateDesc = stringResource(
+        if (isExpanded) R.string.state_expanded else R.string.state_collapsed,
+    )
 
     val performanceInfo = remember(tracker.lastDelta, tracker.averageDelta) {
         val lastDelta = tracker.lastDelta
@@ -686,6 +704,7 @@ private fun ExpandableTrackerRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { stateDescription = expandStateDesc }
                     .clickable(role = Role.Button, onClick = onToggleExpand)
                     .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
@@ -754,8 +773,9 @@ private fun ExpandableTrackerRow(
                             }
                         }
 
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(top = AppSpacing.xs),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -788,7 +808,12 @@ private fun ExpandableTrackerRow(
                     }
 
                     IconButton(
-                        onClick = onToggleTimer,
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            onToggleTimer()
+                        },
                         modifier = Modifier.defaultMinSize(
                             minWidth = AppSpacing.minTouchTarget,
                             minHeight = AppSpacing.minTouchTarget,
@@ -814,6 +839,12 @@ private fun ExpandableTrackerRow(
                             },
                         )
                     }
+
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 AnimatedVisibility(

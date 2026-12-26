@@ -37,10 +37,11 @@ class SoundEffectsPlayer @Inject constructor(
 ) : SoundPlayer {
 
     private val lock = Any()
+    @Volatile
     private var soundPool: SoundPool? = null
     private val sampleIds = ConcurrentHashMap<SoundCue, Int>()
-    private val loadedIds = ConcurrentHashMap.newKeySet<Int>()
-    private val pendingPlayIds = ConcurrentHashMap.newKeySet<Int>()
+    private val loadedIds = HashSet<Int>()
+    private val pendingPlayIds = HashSet<Int>()
 
     override fun play(cue: SoundCue, enabled: Boolean) {
         if (!canPlayNow(enabled)) return
@@ -59,13 +60,37 @@ class SoundEffectsPlayer @Inject constructor(
         return shouldPlaySound(enabled = true, ringerMode = audioManager.ringerMode)
     }
 
+    internal fun shouldPlayImmediatelyOrQueue(sampleId: Int): Boolean {
+        if (sampleId <= 0) return false
+        return synchronized(lock) {
+            if (sampleId in loadedIds) {
+                true
+            } else {
+                pendingPlayIds.add(sampleId)
+                false
+            }
+        }
+    }
+
+    internal fun onSampleLoadComplete(sampleId: Int, status: Int): Boolean {
+        if (sampleId <= 0) return false
+        return synchronized(lock) {
+            if (status == 0) {
+                loadedIds.add(sampleId)
+                pendingPlayIds.remove(sampleId)
+            } else {
+                pendingPlayIds.remove(sampleId)
+                false
+            }
+        }
+    }
+
     private fun playInternal(cue: SoundCue) {
         val pool = ensureInitialized() ?: return
         val sampleId = sampleIds[cue] ?: return
-        if (sampleId in loadedIds) {
-            pool.play(sampleId, VOLUME, VOLUME, 1, 0, 1.0f)
-        } else {
-            pendingPlayIds.add(sampleId)
+        if (sampleId == 0) return
+        if (shouldPlayImmediatelyOrQueue(sampleId)) {
+            runCatching { pool.play(sampleId, VOLUME, VOLUME, 1, 0, 1.0f) }
         }
     }
 
@@ -73,31 +98,36 @@ class SoundEffectsPlayer @Inject constructor(
         soundPool?.let { return it }
         synchronized(lock) {
             soundPool?.let { return it }
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val pool = SoundPool.Builder()
-                .setMaxStreams(MAX_STREAMS)
-                .setAudioAttributes(attrs)
-                .build()
+            val pool = runCatching {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                SoundPool.Builder()
+                    .setMaxStreams(MAX_STREAMS)
+                    .setAudioAttributes(attrs)
+                    .build()
+            }.getOrNull() ?: return null
+
             pool.setOnLoadCompleteListener { sp, sampleId, status ->
-                if (status == 0) {
-                    loadedIds.add(sampleId)
-                    if (pendingPlayIds.remove(sampleId)) {
-                        sp.play(sampleId, VOLUME, VOLUME, 1, 0, 1.0f)
-                    }
-                } else {
-                    pendingPlayIds.remove(sampleId)
+                if (onSampleLoadComplete(sampleId, status)) {
+                    runCatching { sp.play(sampleId, VOLUME, VOLUME, 1, 0, 1.0f) }
                 }
             }
-            sampleIds[SoundCue.START] = pool.load(context, R.raw.sfx_start, 1)
-            sampleIds[SoundCue.STOP] = pool.load(context, R.raw.sfx_stop, 1)
-            sampleIds[SoundCue.STAMP] = pool.load(context, R.raw.sfx_stamp, 1)
-            sampleIds[SoundCue.ASSIGN] = pool.load(context, R.raw.sfx_assign, 1)
-            sampleIds[SoundCue.UNDO] = pool.load(context, R.raw.sfx_undo, 1)
+            loadSample(pool, SoundCue.START, R.raw.sfx_start)
+            loadSample(pool, SoundCue.STOP, R.raw.sfx_stop)
+            loadSample(pool, SoundCue.STAMP, R.raw.sfx_stamp)
+            loadSample(pool, SoundCue.ASSIGN, R.raw.sfx_assign)
+            loadSample(pool, SoundCue.UNDO, R.raw.sfx_undo)
             soundPool = pool
             return pool
+        }
+    }
+
+    private fun loadSample(pool: SoundPool, cue: SoundCue, resId: Int) {
+        val sampleId = runCatching { pool.load(context, resId, 1) }.getOrDefault(0)
+        if (sampleId != 0) {
+            sampleIds[cue] = sampleId
         }
     }
 

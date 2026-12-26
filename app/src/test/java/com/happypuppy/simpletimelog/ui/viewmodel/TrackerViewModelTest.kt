@@ -1,10 +1,12 @@
 package com.happypuppy.simpletimelog.ui.viewmodel
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.audio.SoundCue
+import com.happypuppy.simpletimelog.data.repository.DocumentStorageHelper
 import com.happypuppy.simpletimelog.data.repository.ImportSummary
 import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
 import com.happypuppy.simpletimelog.data.repository.ToggleOutcome
@@ -24,6 +26,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +44,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 
@@ -50,6 +54,7 @@ class TrackerViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var repository: TrackerRepository
     private lateinit var themeRepository: ThemePreferencesRepository
+    private lateinit var documentStorageHelper: DocumentStorageHelper
     private val widgetUpdater = object : WidgetUpdater {
         var refreshCount = 0
         override suspend fun refresh() {
@@ -72,6 +77,7 @@ class TrackerViewModelTest {
 
         repository = mockk(relaxed = true)
         themeRepository = mockk(relaxed = true)
+        documentStorageHelper = mockk(relaxed = true)
         every { repository.getAllTrackers() } returns trackersFlow
         every { repository.getArchivedTrackers() } returns archivedFlow
         every { repository.getTimelineEvents() } returns timelineFlow
@@ -87,7 +93,14 @@ class TrackerViewModelTest {
     }
 
     private fun newViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
-        TrackerViewModel(repository, themeRepository, widgetUpdater, savedStateHandle)
+        TrackerViewModel(
+            repository = repository,
+            themePreferencesRepository = themeRepository,
+            widgetUpdater = widgetUpdater,
+            documentStorageHelper = documentStorageHelper,
+            savedStateHandle = savedStateHandle,
+            ioDispatcher = testDispatcher,
+        )
 
     private fun tracker(
         id: Long,
@@ -660,5 +673,141 @@ class TrackerViewModelTest {
 
         val restoredVm = newViewModel(handle)
         assertEquals(42L, restoredVm.assigningQuickLogTrackerId.value)
+    }
+
+    @Test
+    fun exportJsonToUriWritesBackupAndEmitsSuccessSnackbar() = runTest(testDispatcher) {
+        val uri = mockk<Uri>()
+        coEvery { repository.exportJson() } returns ("{\"trackers\":[]}" to 3)
+        every { documentStorageHelper.writeUtf8(uri, "{\"trackers\":[]}") } returns Unit
+
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.exportJsonToUri(uri)
+            advanceUntilIdle()
+            assertEquals(
+                UiText.StringResource(R.string.msg_export_success, listOf(3)),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+        verify(exactly = 1) { documentStorageHelper.writeUtf8(uri, "{\"trackers\":[]}") }
+    }
+
+    @Test
+    fun exportJsonToUriFailureEmitsExportErrorSnackbar() = runTest(testDispatcher) {
+        val uri = mockk<Uri>()
+        coEvery { repository.exportJson() } returns ("{}" to 1)
+        every { documentStorageHelper.writeUtf8(uri, "{}") } throws IOException("disk full")
+
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.exportJsonToUri(uri)
+            advanceUntilIdle()
+            assertEquals(UiText.StringResource(R.string.msg_export_error), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun exportCsvToUriWritesCsvAndEmitsSuccessSnackbar() = runTest(testDispatcher) {
+        val uri = mockk<Uri>()
+        coEvery { repository.exportCsv() } returns ("header\nrow\n" to 4)
+        every { documentStorageHelper.writeUtf8(uri, "header\nrow\n") } returns Unit
+
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.exportCsvToUri(uri)
+            advanceUntilIdle()
+            assertEquals(
+                UiText.StringResource(R.string.msg_export_success, listOf(4)),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+        verify(exactly = 1) { documentStorageHelper.writeUtf8(uri, "header\nrow\n") }
+    }
+
+    @Test
+    fun exportCsvToUriFailureEmitsExportErrorSnackbar() = runTest(testDispatcher) {
+        val uri = mockk<Uri>()
+        coEvery { repository.exportCsv() } throws IOException("export failed")
+
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.exportCsvToUri(uri)
+            advanceUntilIdle()
+            assertEquals(UiText.StringResource(R.string.msg_export_error), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun importJsonFromUriReadsImportsRefreshesWidgetAndEmitsSuccessSnackbar() = runTest(testDispatcher) {
+        val uri = mockk<Uri>()
+        every { documentStorageHelper.readBoundedUtf8(uri) } returns "{\"trackers\":[]}"
+        coEvery { repository.importJson("{\"trackers\":[]}") } returns ImportSummary(2, 7)
+
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.importJsonFromUri(uri)
+            advanceUntilIdle()
+            assertEquals(
+                UiText.StringResource(R.string.msg_import_success, listOf(2, 7)),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(1, widgetUpdater.refreshCount)
+    }
+
+    @Test
+    fun importJsonFromUriFailureOrNullContentEmitsImportErrorSnackbar() = runTest(testDispatcher) {
+        val nullUri = mockk<Uri>()
+        val ioErrorUri = mockk<Uri>()
+        every { documentStorageHelper.readBoundedUtf8(nullUri) } returns null
+        every { documentStorageHelper.readBoundedUtf8(ioErrorUri) } throws IOException("too big")
+
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.importJsonFromUri(nullUri)
+            advanceUntilIdle()
+            assertEquals(UiText.StringResource(R.string.msg_import_error), awaitItem())
+
+            vm.importJsonFromUri(ioErrorUri)
+            advanceUntilIdle()
+            assertEquals(UiText.StringResource(R.string.msg_import_error), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(0, widgetUpdater.refreshCount)
+    }
+
+    @Test
+    fun currentDateTransitionTriggersWidgetRefresh() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.currentDate.test {
+            awaitItem()
+            advanceUntilIdle()
+            assertEquals(0, widgetUpdater.refreshCount)
+            currentDateFlow.value = LocalDate.parse("2026-12-27")
+            assertEquals(LocalDate.parse("2026-12-27"), awaitItem())
+            advanceUntilIdle()
+            assertEquals(1, widgetUpdater.refreshCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun refreshDayBoundaryTriggersWidgetRefreshOnlyWhenChanged() = runTest(testDispatcher) {
+        every { repository.refreshDayBoundary() } returnsMany listOf(false, true)
+        val vm = newViewModel()
+
+        vm.refreshDayBoundary()
+        advanceUntilIdle()
+        assertEquals(0, widgetUpdater.refreshCount)
+
+        vm.refreshDayBoundary()
+        advanceUntilIdle()
+        assertEquals(1, widgetUpdater.refreshCount)
     }
 }

@@ -28,6 +28,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,8 +66,7 @@ class TrackerRepository internal constructor(
 
     private val toggleMutex = Mutex()
     private val dayRefreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    @Volatile
-    private var lastObservedDateAndZone: Pair<LocalDate, ZoneId>? = null
+    private val lastWidgetNotifiedDateAndZone = AtomicReference<Pair<LocalDate, ZoneId>?>(null)
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> inTransaction(block: suspend () -> T): T =
@@ -80,8 +80,7 @@ class TrackerRepository internal constructor(
     fun refreshDayBoundary(): Boolean {
         val zone = zoneProvider()
         val current = Instant.ofEpochMilli(nowProvider()).atZone(zone).toLocalDate() to zone
-        val previous = lastObservedDateAndZone
-        lastObservedDateAndZone = current
+        val previous = lastWidgetNotifiedDateAndZone.getAndSet(current)
         dayRefreshTrigger.tryEmit(Unit)
         return previous != null && previous != current
     }
@@ -93,7 +92,9 @@ class TrackerRepository internal constructor(
             Instant.ofEpochMilli(nowProvider()).atZone(zone).toLocalDate() to zone
         },
     ).map { pair ->
-        lastObservedDateAndZone = pair
+        // Seed initial baseline if unset, without overwriting across ON_START re-subscription
+        // so ON_RESUME's refreshDayBoundary() still detects midnight/timezone transitions.
+        lastWidgetNotifiedDateAndZone.compareAndSet(null, pair)
         pair
     }.distinctUntilChanged()
 
@@ -265,19 +266,26 @@ class TrackerRepository internal constructor(
 
     suspend fun reorderTrackers(orderedIds: List<Long>) {
         if (orderedIds.isEmpty()) return
-        val existing = trackerDao.getActiveTrackersSnapshot().associateBy { it.id }
-        val updated = orderedIds.mapIndexedNotNull { index, id ->
-            existing[id]?.copy(sortOrder = index)
-        }
-        if (updated.isNotEmpty()) {
-            trackerDao.updateTrackers(updated)
+        toggleMutex.withLock {
+            inTransaction {
+                orderedIds.forEachIndexed { index, id ->
+                    trackerDao.updateSortOrder(id = id, sortOrder = index)
+                }
+            }
         }
     }
 
     suspend fun updateLastRecordNote(trackerId: Long, note: String?) {
-        val records = timestampRecordDao.getCompletedRecords(trackerId, limit = 1)
-        val lastRecord = records.firstOrNull() ?: return
-        timestampRecordDao.updateRecord(lastRecord.copy(note = note?.trim()?.ifBlank { null }))
+        toggleMutex.withLock {
+            inTransaction {
+                val records = timestampRecordDao.getCompletedRecords(trackerId, limit = 1)
+                val lastRecord = records.firstOrNull() ?: return@inTransaction
+                timestampRecordDao.updateNote(
+                    id = lastRecord.id,
+                    note = note?.trim()?.ifBlank { null },
+                )
+            }
+        }
     }
 
     suspend fun deleteTracker(id: Long) = toggleMutex.withLock {
@@ -317,10 +325,11 @@ class TrackerRepository internal constructor(
     suspend fun stopTracker(trackerId: Long): Boolean = toggleMutex.withLock {
         val runningRecord = timestampRecordDao.getRunningRecord(trackerId) ?: return@withLock false
         val endTime = nowProvider()
-        val delta = (endTime - runningRecord.startTimestamp).coerceAtLeast(0L)
+        val effectiveEnd = endTime.coerceAtLeast(runningRecord.startTimestamp)
+        val delta = effectiveEnd - runningRecord.startTimestamp
 
         val updatedRecord = runningRecord.copy(
-            endTimestamp = endTime,
+            endTimestamp = effectiveEnd,
             deltaDurationMs = delta,
         )
         timestampRecordDao.updateRecord(updatedRecord)
@@ -365,9 +374,10 @@ class TrackerRepository internal constructor(
         val runningRecord = timestampRecordDao.getRunningRecord(trackerId)
         if (runningRecord != null) {
             val endTime = nowProvider()
-            val delta = (endTime - runningRecord.startTimestamp).coerceAtLeast(0L)
+            val effectiveEnd = endTime.coerceAtLeast(runningRecord.startTimestamp)
+            val delta = effectiveEnd - runningRecord.startTimestamp
             timestampRecordDao.updateRecord(
-                runningRecord.copy(endTimestamp = endTime, deltaDurationMs = delta),
+                runningRecord.copy(endTimestamp = effectiveEnd, deltaDurationMs = delta),
             )
             ToggleOutcome.STOPPED
         } else {
@@ -486,7 +496,7 @@ class TrackerRepository internal constructor(
         return toggleMutex.withLock {
             inTransaction {
                 val existingByName = trackerDao.getAllTrackersSnapshot()
-                    .associateBy { it.name.trim().lowercase() }
+                    .associateBy { it.name.trim().lowercase() to it.isArchived }
                     .toMutableMap()
                 val allExistingRecords = timestampRecordDao.getAllRecordsSnapshot()
                 val existingRecords = allExistingRecords
@@ -502,7 +512,7 @@ class TrackerRepository internal constructor(
                 var nextOrder = trackerDao.getNextSortOrder()
 
                 for (item in parsed) {
-                    val key = item.name.trim().lowercase()
+                    val key = item.name.trim().lowercase() to item.isArchived
                     val existingEntity = existingByName[key]
                     val trackerId: Long
                     val effectiveMode: TrackerMode

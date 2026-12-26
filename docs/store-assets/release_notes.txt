@@ -1,3 +1,4 @@
-- Swipe right on any tracker card to jump straight into its record history
-- Swipe left on any tracker card to archive it with instant Undo
-- Full TalkBack custom action parity and automatic disable during multi-select
+- Improved accessibility across cards, multi-select, sort menu, and swipe actions
+- Made the tracker options sheet scrollable on compact and large-font screens
+- Made the home-screen widget responsive and scrollable so rows never clip
+- Hardened backup export/import across rotation and improved snackbar responsiveness

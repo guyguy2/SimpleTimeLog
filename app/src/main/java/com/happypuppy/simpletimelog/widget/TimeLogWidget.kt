@@ -4,19 +4,24 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
@@ -48,19 +53,36 @@ import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private val TRACKER_ID_KEY = ActionParameters.Key<Long>("tracker_id")
 internal const val WIDGET_MAX_TRACKERS = 3
+internal const val WIDGET_LARGE_MAX_TRACKERS = 5
+
+private val SMALL_SIZE = DpSize(180.dp, 110.dp)
+private val MEDIUM_SIZE = DpSize(250.dp, 180.dp)
+private val LARGE_SIZE = DpSize(250.dp, 260.dp)
+
+internal fun maxTrackersForWidgetHeight(heightDp: Float): Int = when {
+    heightDp >= 250f -> WIDGET_LARGE_MAX_TRACKERS
+    heightDp >= 180f -> 4
+    else -> WIDGET_MAX_TRACKERS
+}
 
 internal fun selectWidgetTrackers(
     trackers: List<Tracker>,
     sortOrder: TrackerSortOrder,
-    limit: Int = WIDGET_MAX_TRACKERS,
-): List<Tracker> = TrackerViewModel.sortTrackers(trackers, sortOrder).take(limit)
+    maxCount: Int = WIDGET_MAX_TRACKERS,
+): List<Tracker> = TrackerViewModel.sortTrackers(trackers, sortOrder)
+    .take(maxCount.coerceAtLeast(0))
 
 class TimeLogWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(SMALL_SIZE, MEDIUM_SIZE, LARGE_SIZE),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val widgetTitle = context.getString(R.string.widget_title)
@@ -103,8 +125,12 @@ class TimeLogWidget : GlanceAppWidget() {
             }
         }
 
-        val trackersFlow = trackerRepository?.getAllTrackers()
-        val prefsFlow = prefsRepository?.userPreferences
+        val trackersFlow = trackerRepository?.getAllTrackers()?.catch { e ->
+            if (e is CancellationException) throw e
+        }
+        val prefsFlow = prefsRepository?.userPreferences?.catch { e ->
+            if (e is CancellationException) throw e
+        }
 
         provideContent {
             val liveTrackers by (
@@ -126,7 +152,12 @@ class TimeLogWidget : GlanceAppWidget() {
                 preference = prefs.timeFormat,
                 systemIs24Hour = DateFormat.is24HourFormat(context),
             )
-            val visibleTrackers = selectWidgetTrackers(liveTrackers, prefs.sortOrder)
+            val widgetSize = LocalSize.current
+            val visibleTrackers = selectWidgetTrackers(
+                trackers = liveTrackers,
+                sortOrder = prefs.sortOrder,
+                maxCount = maxTrackersForWidgetHeight(widgetSize.height.value),
+            )
 
             GlanceTheme {
                 Column(
@@ -170,101 +201,107 @@ class TimeLogWidget : GlanceAppWidget() {
                             )
                         }
                     } else {
-                        visibleTrackers.forEach { tracker ->
-                            val isRunning = tracker.state is TrackerState.Running
-                            val actionLabel = when {
-                                tracker.mode == TrackerMode.INSTANT -> stampLabel
-                                isRunning -> stopLabel
-                                else -> startLabel
-                            }
-                            val actionCd = context.getString(
-                                R.string.widget_cd_action,
-                                actionLabel,
-                                tracker.name,
-                            )
-                            val statusText = when (val s = tracker.state) {
-                                is TrackerState.Running -> context.getString(
-                                    R.string.state_running_since,
-                                    formatStartTime(s.since, use24Hour = use24Hour),
+                        LazyColumn(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .defaultWeight(),
+                        ) {
+                            items(visibleTrackers, itemId = { it.id }) { tracker ->
+                                val isRunning = tracker.state is TrackerState.Running
+                                val actionLabel = when {
+                                    tracker.mode == TrackerMode.INSTANT -> stampLabel
+                                    isRunning -> stopLabel
+                                    else -> startLabel
+                                }
+                                val actionCd = context.getString(
+                                    R.string.widget_cd_action,
+                                    actionLabel,
+                                    tracker.name,
                                 )
-                                is TrackerState.Stamped -> context.getString(
-                                    R.string.state_stamped_at,
-                                    formatStartTime(s.at, use24Hour = use24Hour),
-                                )
-                                else -> context.resources.getQuantityString(
-                                    R.plurals.record_count_label,
-                                    tracker.todayRecords,
-                                    tracker.todayRecords,
-                                )
-                            }
-
-                            Row(
-                                modifier = GlanceModifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = GlanceModifier
-                                        .defaultWeight()
-                                        .padding(vertical = 4.dp)
-                                        .clickable(actionStartActivity<MainActivity>()),
-                                ) {
-                                    Text(
-                                        text = buildString {
-                                            if (tracker.emoji != null) append(tracker.emoji).append(" ")
-                                            append(tracker.name)
-                                        },
-                                        style = TextStyle(
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 14.sp,
-                                            color = GlanceTheme.colors.onSurface,
-                                        ),
-                                        maxLines = 1,
+                                val statusText = when (val s = tracker.state) {
+                                    is TrackerState.Running -> context.getString(
+                                        R.string.state_running_since,
+                                        formatStartTime(s.since, use24Hour = use24Hour),
                                     )
-                                    Text(
-                                        text = statusText,
-                                        style = TextStyle(
-                                            fontSize = 12.sp,
-                                            color = GlanceTheme.colors.onSurfaceVariant,
-                                        ),
-                                        maxLines = 1,
+                                    is TrackerState.Stamped -> context.getString(
+                                        R.string.state_stamped_at,
+                                        formatStartTime(s.at, use24Hour = use24Hour),
+                                    )
+                                    else -> context.resources.getQuantityString(
+                                        R.plurals.record_count_label,
+                                        tracker.todayRecords,
+                                        tracker.todayRecords,
                                     )
                                 }
 
-                                Spacer(modifier = GlanceModifier.width(8.dp))
-
-                                Box(
-                                    modifier = GlanceModifier
-                                        .height(48.dp)
-                                        .semantics { contentDescription = actionCd }
-                                        .clickable(
-                                            actionRunCallback<ToggleTrackerWidgetAction>(
-                                                actionParametersOf(TRACKER_ID_KEY to tracker.id),
-                                            ),
-                                        ),
-                                    contentAlignment = Alignment.Center,
+                                Row(
+                                    modifier = GlanceModifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = GlanceModifier
-                                            .background(
-                                                if (isRunning) GlanceTheme.colors.errorContainer
-                                                else GlanceTheme.colors.primaryContainer,
-                                            )
-                                            .cornerRadius(12.dp)
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                            .defaultWeight()
+                                            .padding(vertical = 4.dp)
+                                            .clickable(actionStartActivity<MainActivity>()),
                                     ) {
                                         Text(
-                                            text = actionLabel,
+                                            text = buildString {
+                                                if (tracker.emoji != null) append(tracker.emoji).append(" ")
+                                                append(tracker.name)
+                                            },
                                             style = TextStyle(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = if (isRunning) {
-                                                    GlanceTheme.colors.onErrorContainer
-                                                } else {
-                                                    GlanceTheme.colors.onPrimaryContainer
-                                                },
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 14.sp,
+                                                color = GlanceTheme.colors.onSurface,
                                             ),
+                                            maxLines = 1,
                                         )
+                                        Text(
+                                            text = statusText,
+                                            style = TextStyle(
+                                                fontSize = 12.sp,
+                                                color = GlanceTheme.colors.onSurfaceVariant,
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                    }
+
+                                    Spacer(modifier = GlanceModifier.width(8.dp))
+
+                                    Box(
+                                        modifier = GlanceModifier
+                                            .height(48.dp)
+                                            .semantics { contentDescription = actionCd }
+                                            .clickable(
+                                                actionRunCallback<ToggleTrackerWidgetAction>(
+                                                    actionParametersOf(TRACKER_ID_KEY to tracker.id),
+                                                ),
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Row(
+                                            modifier = GlanceModifier
+                                                .background(
+                                                    if (isRunning) GlanceTheme.colors.errorContainer
+                                                    else GlanceTheme.colors.primaryContainer,
+                                                )
+                                                .cornerRadius(12.dp)
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = actionLabel,
+                                                style = TextStyle(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = if (isRunning) {
+                                                        GlanceTheme.colors.onErrorContainer
+                                                    } else {
+                                                        GlanceTheme.colors.onPrimaryContainer
+                                                    },
+                                                ),
+                                            )
+                                        }
                                     }
                                 }
                             }
