@@ -1,9 +1,12 @@
-Simple Time Log helps you log start-to-end durations and quick one-tap timestamps for recurring activities without the distraction of a live ticking stopwatch.
+Simple Time Log measures start-to-end durations and logs one-tap timestamps without running a background timer or draining your battery.
 
-Whether you want to record commute times, wait times, workouts, study sessions, or single-tap moments like water, medication, or daily check-ins, Simple Time Log keeps everything fast, calm, and completely private on your device.
+Instead of keeping a stopwatch service alive, Simple Time Log simply records a start timestamp on your device and calculates the elapsed time when you tap Stop. Nothing runs in the background, no persistent notification clogs your shade, and zero background CPU or battery is used while a span is open. You can close the app or even restart your phone mid-span and still get an accurate duration when you finish.
+
+Whether you track commute times, wait times, workouts, study sessions, or single-tap moments like water, medication, or daily check-ins, Simple Time Log keeps everything fast, calm, and completely private on your device.
 
 KEY FEATURES
-- Start / Stop Spans: Tap once to mark a start time and tap again to log the end time and elapsed duration, with no distracting ticking timer on screen.
+- Zero Background Timer or Battery Drain: Saves start and end timestamps locally instead of running a background service or ticking timer, using zero background resources while measuring.
+- Start / Stop Spans: Tap once to mark a start time and tap again to log the end time and elapsed duration with no distracting ticking numbers on screen.
 - One-Tap Quick Start: Start measuring right away with a single tap and name or assign the log to an existing tracker whenever you are ready.
 - Quick One-Tap Stamps: Record discrete moments instantly with a single tap for habits, check-ins, or recurring events.
 - Clean Tracker Cards: See your latest elapsed duration prominently with its start-to-end timestamp range underneath, plus manual ordering and batch actions.
@@ -15,7 +18,7 @@ KEY FEATURES
 - Clean Material 3 Design: Light, Dark, and System themes with optional Material You dynamic color, 12-hour or 24-hour time formatting, optional haptic feedback and subtle chime sound effects, large-font scaling, and adaptive layouts for phones and tablets.
 
 100% OFFLINE & AD-FREE
-Zero ads, zero accounts, zero tracking, and zero internet permission required. Everything stays privately on your device.
+Zero ads, zero accounts, zero tracking, zero background timer services, and zero internet permission required. Everything stays privately on your device.
 
 Source code & feedback:
 https://github.com/guyguy2/SimpleTimeLog

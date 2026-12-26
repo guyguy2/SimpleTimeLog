@@ -1,1 +1,1 @@
-Log start-to-end durations and quick one-tap timestamps. 100% offline, no ads.
+Log start/end durations & timestamps. Zero background drain, offline, ad-free.
