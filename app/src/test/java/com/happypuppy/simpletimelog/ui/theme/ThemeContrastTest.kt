@@ -3,6 +3,8 @@ package com.happypuppy.simpletimelog.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.happypuppy.simpletimelog.ui.screens.cards.TRACKER_COLOR_OPTIONS
+import com.happypuppy.simpletimelog.ui.screens.cards.colorChipCheckTint
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +32,9 @@ class ThemeContrastTest {
             "onSurfaceVariant / surface" to (scheme.onSurfaceVariant to scheme.surface),
             "onSurface / surfaceContainerLow" to (scheme.onSurface to scheme.surfaceContainerLow),
             "onSurfaceVariant / surfaceContainerLow" to (scheme.onSurfaceVariant to scheme.surfaceContainerLow),
+            "onSurface / surfaceContainerHigh" to (scheme.onSurface to scheme.surfaceContainerHigh),
+            "onSurfaceVariant / surfaceContainerHigh" to (scheme.onSurfaceVariant to scheme.surfaceContainerHigh),
+            "onSurfaceVariant / surfaceVariant" to (scheme.onSurfaceVariant to scheme.surfaceVariant),
             "primary / surface" to (scheme.primary to scheme.surface),
         )
         pairs.forEach { (label, colors) ->
@@ -49,5 +54,25 @@ class ThemeContrastTest {
     @Test
     fun darkColorSchemeMeetsWcagAa() {
         verifyScheme("Dark", DarkColorScheme)
+    }
+
+    @Test
+    fun colorChipCheckTintMeetsWcagAaOnAllSwatches() {
+        TRACKER_COLOR_OPTIONS.forEach { (hex, _) ->
+            if (hex != null) {
+                val rgb = hex.removePrefix("#").toLong(16)
+                val swatch = Color(
+                    red = ((rgb shr 16) and 0xFF).toInt(),
+                    green = ((rgb shr 8) and 0xFF).toInt(),
+                    blue = (rgb and 0xFF).toInt(),
+                )
+                val tint = colorChipCheckTint(swatch)
+                val ratio = contrastRatio(tint, swatch)
+                assertTrue(
+                    "ColorChip $hex check tint contrast ratio was %.2f (< 4.5:1)".format(ratio),
+                    ratio >= 4.5,
+                )
+            }
+        }
     }
 }

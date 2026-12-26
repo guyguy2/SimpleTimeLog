@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import com.happypuppy.simpletimelog.ui.shared.LocalReducedMotion
 import kotlin.math.roundToInt
 
 @Composable
@@ -23,9 +24,14 @@ fun AnimatedCounter(
     overflow: TextOverflow = TextOverflow.Clip,
     durationMillis: Int = 450,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val animatable = remember { Animatable(value.toFloat()) }
-    LaunchedEffect(value) {
-        animatable.animateTo(value.toFloat(), tween(durationMillis = durationMillis))
+    LaunchedEffect(value, reducedMotion) {
+        if (reducedMotion) {
+            animatable.snapTo(value.toFloat())
+        } else {
+            animatable.animateTo(value.toFloat(), tween(durationMillis = durationMillis))
+        }
     }
     Text(
         text = animatable.value.roundToInt().toString(),

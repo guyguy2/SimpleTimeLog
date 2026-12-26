@@ -44,7 +44,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.domain.model.Tracker
@@ -187,6 +190,31 @@ fun SwipeableTrackerRow(
         }
     }
 
+    val startActionLabel = stringResource(
+        if (tracker.mode == TrackerMode.INSTANT) R.string.cd_stamp_tracker else R.string.cd_start_tracker,
+    )
+    val stopActionLabel = stringResource(R.string.cd_stop_tracker)
+    val archiveActionLabel = stringResource(R.string.cd_swipe_archive_tracker)
+    val accessibilityActions = if (isRunning) {
+        listOf(
+            CustomAccessibilityAction(stopActionLabel) {
+                onStop()
+                true
+            },
+        )
+    } else {
+        listOf(
+            CustomAccessibilityAction(startActionLabel) {
+                onStart()
+                true
+            },
+            CustomAccessibilityAction(archiveActionLabel) {
+                onArchive()
+                true
+            },
+        )
+    }
+
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = !isRunning,
@@ -198,7 +226,9 @@ fun SwipeableTrackerRow(
                 isInstant = tracker.mode == TrackerMode.INSTANT,
             )
         },
-        modifier = modifier,
+        modifier = modifier.semantics {
+            customActions = accessibilityActions
+        },
     ) {
         TrackerRowContent(
             tracker = tracker,
@@ -216,12 +246,16 @@ private fun SwipeBackground(
     isRunning: Boolean,
     isInstant: Boolean,
 ) {
-    val backgroundColor = when (dismissDirection) {
-        SwipeToDismissBoxValue.StartToEnd -> Color(0xFF2E7D32)
+    val (backgroundColor, iconTint) = when (dismissDirection) {
+        SwipeToDismissBoxValue.StartToEnd ->
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         SwipeToDismissBoxValue.EndToStart ->
-            if (isRunning) Color(0xFFC62828)
-            else Color(0xFFE65100)
-        SwipeToDismissBoxValue.Settled -> Color.Transparent
+            if (isRunning) {
+                MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+            }
+        SwipeToDismissBoxValue.Settled -> Color.Transparent to Color.Transparent
     }
 
     val alignment = when (dismissDirection) {
@@ -247,7 +281,7 @@ private fun SwipeBackground(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = iconTint,
             )
         }
     }

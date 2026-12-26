@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -149,15 +150,18 @@ fun SimpleTimeLogApp() {
     }
 
     val context = LocalContext.current
-    val use24Hour = remember(prefs.timeFormat, context) {
-        resolveUse24Hour(prefs.timeFormat, DateFormat.is24HourFormat(context))
+    val resources = LocalResources.current
+    var systemIs24Hour by remember(context) { mutableStateOf(DateFormat.is24HourFormat(context)) }
+    val use24Hour = remember(prefs.timeFormat, systemIs24Hour) {
+        resolveUse24Hour(prefs.timeFormat, systemIs24Hour)
     }
 
-    // W1-O1: re-check day boundary on every ON_RESUME so todayRecords never stays stale.
+    // W1-O1: re-check day boundary and system 24h clock on every ON_RESUME.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, viewModel) {
+    DisposableEffect(lifecycleOwner, viewModel, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                systemIs24Hour = DateFormat.is24HourFormat(context)
                 viewModel.refreshDayBoundary()
             }
         }
@@ -189,17 +193,23 @@ fun SimpleTimeLogApp() {
         }
     }
 
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, resources) {
         viewModel.snackbarFeedback.collect { feedback ->
             snackbarHostState.currentSnackbarData?.dismiss()
             val result = snackbarHostState.showSnackbar(
-                message = feedback.message,
-                actionLabel = feedback.undoLabel,
+                message = feedback.message.asString(resources),
+                actionLabel = feedback.undoLabel?.asString(resources),
                 duration = if (feedback.onUndo != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) {
                 feedback.onUndo?.invoke()
             }
+        }
+    }
+
+    LaunchedEffect(selectedIds) {
+        if (selectedIds.isEmpty() && showDeleteConfirmation) {
+            showDeleteConfirmation = false
         }
     }
 
@@ -442,7 +452,7 @@ fun SimpleTimeLogApp() {
             }
         }
 
-        if (showDeleteConfirmation) {
+        if (showDeleteConfirmation && selectedIds.isNotEmpty()) {
             AppConfirmationDialog(
                 title = stringResource(R.string.dialog_delete_selected_title, selectedIds.size),
                 message = stringResource(R.string.dialog_delete_selected_message),

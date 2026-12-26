@@ -82,8 +82,26 @@ interface TimestampRecordDao {
 
     @Query(
         "UPDATE timestamp_records " +
-            "SET endTimestamp = :endTime, deltaDurationMs = :endTime - startTimestamp " +
-            "WHERE endTimestamp IS NULL"
+            "SET endTimestamp = :endTime, " +
+            "    deltaDurationMs = MAX(0, :endTime - startTimestamp) " +
+            "WHERE endTimestamp IS NULL " +
+            "  AND trackerId IN (SELECT id FROM trackers WHERE isArchived = 0)"
     )
     suspend fun stopAllRunning(endTime: Long): Int
+
+    @Query(
+        "UPDATE timestamp_records " +
+            "SET endTimestamp = :endTime, " +
+            "    deltaDurationMs = MAX(0, :endTime - startTimestamp) " +
+            "WHERE trackerId = :trackerId AND endTimestamp IS NULL"
+    )
+    suspend fun stopRunningForTracker(trackerId: Long, endTime: Long): Int
+
+    @Query(
+        "UPDATE timestamp_records " +
+            "SET endTimestamp = :endTime, " +
+            "    deltaDurationMs = MAX(0, :endTime - startTimestamp) " +
+            "WHERE trackerId IN (:trackerIds) AND endTimestamp IS NULL"
+    )
+    suspend fun stopRunningForTrackers(trackerIds: List<Long>, endTime: Long): Int
 }

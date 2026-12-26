@@ -85,8 +85,11 @@ private val NODE_SIZE_CIRCLE = 14.dp
 private val NODE_SIZE_SQUARE = 12.dp
 private val CONTENT_START = 56.dp
 
-private val recentDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
-private val absoluteDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
+private fun formatRecentDate(date: LocalDate): String =
+    date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+
+private fun formatAbsoluteDate(date: LocalDate): String =
+    date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()))
 
 private enum class TimelineRange(val days: Long?) {
     ALL(null),
@@ -104,6 +107,7 @@ fun TimelineScreen(
 ) {
     val dayGroups by viewModel.timelineEvents.collectAsStateWithLifecycle()
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
+    val today by viewModel.currentDate.collectAsStateWithLifecycle()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingRecordId by rememberSaveable { mutableStateOf<Long?>(null) }
     var filterTrackerIds by rememberSaveable { mutableStateOf(setOf<Long>()) }
@@ -131,8 +135,8 @@ fun TimelineScreen(
     }
 
     val totalUnfilteredRecords = allEventsFlat.size
-    val filteredGroups = remember(dayGroups, filterTrackerIds, selectedRange, searchQuery) {
-        val cutoffDate = selectedRange.days?.let { LocalDate.now().minusDays(it - 1) }
+    val filteredGroups = remember(dayGroups, filterTrackerIds, selectedRange, searchQuery, today) {
+        val cutoffDate = selectedRange.days?.let { today.minusDays(it - 1) }
         val q = searchQuery.trim()
         dayGroups.mapNotNull { group ->
             if (cutoffDate != null && group.date.isBefore(cutoffDate)) return@mapNotNull null
@@ -213,6 +217,7 @@ fun TimelineScreen(
                     else -> {
                         TimelineContent(
                             dayGroups = filteredGroups,
+                            today = today,
                             shownRecords = shownRecords,
                             totalRecords = totalUnfilteredRecords,
                             isFiltered = isFiltered,
@@ -272,6 +277,7 @@ fun TimelineScreen(
 @Composable
 private fun TimelineContent(
     dayGroups: List<TimelineDayGroup>,
+    today: LocalDate,
     shownRecords: Int,
     totalRecords: Int,
     isFiltered: Boolean,
@@ -373,6 +379,7 @@ private fun TimelineContent(
                 stickyHeader(key = "header_${group.date}") {
                     DayHeader(
                         date = group.date,
+                        today = today,
                         spineColor = spineColor,
                     )
                 }
@@ -442,16 +449,16 @@ private fun FilterChipRow(
 @Composable
 private fun DayHeader(
     date: LocalDate,
+    today: LocalDate,
     spineColor: Color,
 ) {
-    val today = remember { LocalDate.now() }
     val daysAgo = ChronoUnit.DAYS.between(date, today).toInt()
     val headerLabel = when {
         daysAgo == 0 -> stringResource(R.string.day_today)
         daysAgo == 1 -> stringResource(R.string.day_yesterday)
-        daysAgo in 2..30 -> stringResource(R.string.day_days_ago, daysAgo, date.format(recentDateFormatter))
-        date.year == today.year -> date.format(recentDateFormatter)
-        else -> date.format(absoluteDateFormatter)
+        daysAgo in 2..30 -> stringResource(R.string.day_days_ago, daysAgo, formatRecentDate(date))
+        date.year == today.year -> formatRecentDate(date)
+        else -> formatAbsoluteDate(date)
     }
 
     val density = LocalDensity.current

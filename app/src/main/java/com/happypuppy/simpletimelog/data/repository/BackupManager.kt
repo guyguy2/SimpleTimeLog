@@ -99,10 +99,14 @@ object BackupManager {
                 if (!r.has("startTimestamp")) continue
                 val start = r.getLong("startTimestamp")
                 val end = if (r.has("endTimestamp") && !r.isNull("endTimestamp")) r.getLong("endTimestamp") else null
-                val delta = if (r.has("deltaDurationMs") && !r.isNull("deltaDurationMs")) {
+                if (end != null && end < start) continue
+                val rawDelta = if (r.has("deltaDurationMs") && !r.isNull("deltaDurationMs")) {
                     r.getLong("deltaDurationMs")
-                } else if (end != null) {
-                    (end - start).coerceAtLeast(0L)
+                } else {
+                    null
+                }
+                val delta = if (end != null) {
+                    rawDelta?.takeIf { it >= 0L } ?: (end - start).coerceAtLeast(0L)
                 } else {
                     null
                 }
@@ -167,8 +171,13 @@ object BackupManager {
             val mode = parseTrackerMode(cols.getOrNull(1)?.trim())
             val startMs = parseTimestampFlexible(cols.getOrNull(2)?.trim()) ?: continue
             val endMs = parseTimestampFlexible(cols.getOrNull(3)?.trim())
+            if (endMs != null && endMs < startMs) continue
             val rawDelta = cols.getOrNull(4)?.trim()?.toLongOrNull()
-            val deltaMs = rawDelta ?: endMs?.let { (it - startMs).coerceAtLeast(0L) }
+            val deltaMs = if (endMs != null) {
+                rawDelta?.takeIf { it >= 0L } ?: (endMs - startMs).coerceAtLeast(0L)
+            } else {
+                null
+            }
             val note = cols.getOrNull(5)?.ifBlank { null }
 
             val entry = grouped.getOrPut(name) { mode to mutableListOf() }

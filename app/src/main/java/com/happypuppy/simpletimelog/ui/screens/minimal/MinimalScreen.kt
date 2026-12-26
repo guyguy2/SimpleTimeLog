@@ -1,6 +1,8 @@
 package com.happypuppy.simpletimelog.ui.screens.minimal
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -49,8 +53,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.domain.model.Tracker
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
@@ -81,6 +87,7 @@ fun FocusTrackersContent(
 
     HorizontalPager(
         state = pagerState,
+        key = { page -> trackers[page].id },
         modifier = modifier.fillMaxSize(),
     ) { page ->
         val tracker = trackers[page]
@@ -91,6 +98,12 @@ fun FocusTrackersContent(
             is TrackerState.Completed -> MaterialTheme.colorScheme.tertiaryContainer
             is TrackerState.Stamped -> MaterialTheme.colorScheme.secondaryContainer
             TrackerState.Idle -> MaterialTheme.colorScheme.surfaceVariant
+        }
+        val stateContentColor = when (tracker.state) {
+            is TrackerState.Running -> MaterialTheme.colorScheme.onPrimaryContainer
+            is TrackerState.Completed -> MaterialTheme.colorScheme.onTertiaryContainer
+            is TrackerState.Stamped -> MaterialTheme.colorScheme.onSecondaryContainer
+            TrackerState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
         }
 
         val animatedColor by animateColorAsState(
@@ -122,13 +135,42 @@ fun FocusTrackersContent(
 
         var showHistory by rememberSaveable(tracker.id) { mutableStateOf(false) }
 
+        val stateText = when (val s = tracker.state) {
+            is TrackerState.Running -> stringResource(
+                R.string.state_running_since,
+                formatStartTime(s.since, use24Hour = use24Hour),
+            )
+            is TrackerState.Stamped -> stringResource(
+                R.string.state_stamped_at,
+                formatStartTime(s.at, use24Hour = use24Hour),
+            )
+            is TrackerState.Completed -> stringResource(R.string.state_completed)
+            TrackerState.Idle -> if (tracker.mode == TrackerMode.INSTANT) {
+                stringResource(R.string.state_instant_ready)
+            } else {
+                stringResource(R.string.state_tap_to_start)
+            }
+        }
+        val toggleActionLabel = stringResource(
+            when {
+                tracker.mode == TrackerMode.INSTANT -> R.string.cd_stamp_tracker
+                isRunning -> R.string.cd_stop_tracker
+                else -> R.string.cd_start_tracker
+            },
+        )
+        val addTrackerLabel = stringResource(R.string.cd_add_tracker)
+        val pageSummary = "${tracker.name}, $stateText"
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(effectiveColor.copy(alpha = 0.1f))
+                .semantics { contentDescription = pageSummary }
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(bounded = false, radius = 2000.dp),
+                    onClickLabel = toggleActionLabel,
+                    onLongClickLabel = addTrackerLabel,
                     onClick = {
                         if (hapticsEnabled) {
                             haptics.performHapticFeedback(
@@ -165,11 +207,19 @@ fun FocusTrackersContent(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = AppSpacing.xl),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = AppSpacing.xl,
+                        end = AppSpacing.xl,
+                        top = 64.dp,
+                        bottom = 72.dp,
+                    ),
             ) {
                 Text(
                     text = tracker.emoji ?: "\u23F1",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp),
+                    style = MaterialTheme.typography.displayLarge,
                     modifier = Modifier.graphicsLayer {
                         scaleX = if (reducedMotion) 1f else emojiScale
                         scaleY = if (reducedMotion) 1f else emojiScale
@@ -179,33 +229,20 @@ fun FocusTrackersContent(
                 Text(
                     text = tracker.name,
                     style = MaterialTheme.typography.headlineLarge,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(AppSpacing.xl))
 
-                val stateText = when (val s = tracker.state) {
-                    is TrackerState.Running -> stringResource(
-                        R.string.state_running_since,
-                        formatStartTime(s.since, use24Hour = use24Hour),
-                    )
-                    is TrackerState.Stamped -> stringResource(
-                        R.string.state_stamped_at,
-                        formatStartTime(s.at, use24Hour = use24Hour),
-                    )
-                    is TrackerState.Completed -> stringResource(R.string.state_completed)
-                    TrackerState.Idle -> if (tracker.mode == TrackerMode.INSTANT) {
-                        stringResource(R.string.state_instant_ready)
-                    } else {
-                        stringResource(R.string.state_tap_to_start)
-                    }
-                }
-
                 Surface(
                     color = effectiveColor,
+                    contentColor = stateContentColor,
                     shape = MaterialTheme.shapes.medium,
                 ) {
                     Text(
                         text = stateText,
                         style = MaterialTheme.typography.titleMedium.tabular(),
+                        color = stateContentColor,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = AppSpacing.xl, vertical = AppSpacing.md),
                     )
                 }
@@ -309,14 +346,22 @@ fun FocusTrackersContent(
 
             AnimatedVisibility(
                 visible = showHistory,
-                enter = slideInVertically(
-                    initialOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.7f),
-                ),
-                exit = slideOutVertically(
-                    targetOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.7f),
-                ),
+                enter = if (reducedMotion) {
+                    EnterTransition.None
+                } else {
+                    slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = spring(dampingRatio = 0.7f),
+                    )
+                },
+                exit = if (reducedMotion) {
+                    ExitTransition.None
+                } else {
+                    slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = spring(dampingRatio = 0.7f),
+                    )
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(start = AppSpacing.xl, end = AppSpacing.xl, bottom = AppSpacing.lg),

@@ -1,6 +1,8 @@
 package com.happypuppy.simpletimelog.ui.screens.dashboard
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -42,6 +46,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +76,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -107,6 +113,7 @@ fun InsightsScreen(
 ) {
     val trackers by viewModel.trackers.collectAsStateWithLifecycle()
     val timelineEvents by viewModel.timelineEvents.collectAsStateWithLifecycle()
+    val today by viewModel.currentDate.collectAsStateWithLifecycle()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var expandedTrackerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var chartRange by rememberSaveable { mutableStateOf(DashboardRange.All) }
@@ -123,7 +130,6 @@ fun InsightsScreen(
         null
     }
 
-    val today = remember { LocalDate.now() }
     val overallStreak = remember(timelineEvents, today) {
         val activeDates = timelineEvents.map { it.date }.toSet()
         TrackerStatsCalculator.computeCurrentStreakDays(activeDates, today)
@@ -621,10 +627,11 @@ private fun ExpandableTrackerRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val reducedMotion = LocalReducedMotion.current
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .then(if (reducedMotion) Modifier else Modifier.animateContentSize()),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -769,8 +776,8 @@ private fun ExpandableTrackerRow(
 
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = expandVertically(),
-                    exit = shrinkVertically(),
+                    enter = if (reducedMotion) EnterTransition.None else expandVertically(),
+                    exit = if (reducedMotion) ExitTransition.None else shrinkVertically(),
                 ) {
                     Column(
                         modifier = Modifier
@@ -902,18 +909,36 @@ private fun DashboardRangeSelector(
     onSelect: (DashboardRange) -> Unit,
 ) {
     val options = DashboardRange.entries
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, range ->
-            SegmentedButton(
-                selected = range == selected,
-                onClick = { onSelect(range) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-            ) {
-                Text(
-                    text = stringResource(range.labelRes),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+    val fontScale = LocalDensity.current.fontScale
+    if (fontScale >= 1.5f) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+        ) {
+            options.forEach { range ->
+                FilterChip(
+                    selected = range == selected,
+                    onClick = { onSelect(range) },
+                    label = { Text(stringResource(range.labelRes)) },
                 )
+            }
+        }
+    } else {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, range ->
+                SegmentedButton(
+                    selected = range == selected,
+                    onClick = { onSelect(range) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                ) {
+                    Text(
+                        text = stringResource(range.labelRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

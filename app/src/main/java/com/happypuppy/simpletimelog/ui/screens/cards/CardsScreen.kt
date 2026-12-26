@@ -2,6 +2,8 @@ package com.happypuppy.simpletimelog.ui.screens.cards
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -99,6 +101,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -421,16 +424,19 @@ fun TrackersScreen(
 
             AnimatedVisibility(
                 visible = fabExpanded,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(),
             ) {
+                val closeMenuLabel = stringResource(R.string.action_close)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.4f))
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f))
+                        .semantics { contentDescription = closeMenuLabel }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            onClickLabel = closeMenuLabel,
                             onClick = { fabExpanded = false },
                         ),
                 )
@@ -652,10 +658,11 @@ private fun FabMenuItem(
     label: String,
     onClick: () -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = scaleIn() + fadeIn(),
-        exit = scaleOut() + fadeOut(),
+        enter = if (reducedMotion) EnterTransition.None else scaleIn() + fadeIn(),
+        exit = if (reducedMotion) ExitTransition.None else scaleOut() + fadeOut(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -689,7 +696,7 @@ private fun FabMenuItem(
     }
 }
 
-private val TRACKER_COLOR_OPTIONS: List<Pair<String?, Int>> = listOf(
+internal val TRACKER_COLOR_OPTIONS: List<Pair<String?, Int>> = listOf(
     null to R.string.color_default,
     "#F44336" to R.string.color_red,
     "#E91E63" to R.string.color_pink,
@@ -950,6 +957,9 @@ private fun ColorChipGrid(
     }
 }
 
+internal fun colorChipCheckTint(swatchColor: Color): Color =
+    if (swatchColor.luminance() > 0.179f) Color.Black else Color.White
+
 @Composable
 fun ColorChip(
     colorHex: String?,
@@ -957,7 +967,13 @@ fun ColorChip(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    val isDefault = colorHex == null
     val color = parseColorHex(colorHex) ?: MaterialTheme.colorScheme.primary
+    val checkTint = if (isDefault) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        colorChipCheckTint(color)
+    }
     val description = if (isSelected) {
         stringResource(R.string.cd_color_selected, colorName)
     } else {
@@ -978,7 +994,7 @@ fun ColorChip(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = checkTint,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -1014,107 +1030,109 @@ fun TrackerManagementSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = AppSpacing.xxl),
+    if (!showRecordHistory) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = AppSpacing.xl, vertical = AppSpacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
+                    .padding(bottom = AppSpacing.xxl),
             ) {
-                if (tracker.emoji != null) {
-                    Text(
-                        text = tracker.emoji,
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpacing.xl, vertical = AppSpacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
+                ) {
+                    if (tracker.emoji != null) {
+                        Text(
+                            text = tracker.emoji,
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tracker.name,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.record_count_label,
+                                tracker.totalRecords,
+                                tracker.totalRecords,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tracker.name,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.record_count_label,
-                            tracker.totalRecords,
-                            tracker.totalRecords,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium.tabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
 
-            HorizontalDivider()
+                HorizontalDivider()
 
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.mgmt_edit_tracker)) },
-                leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                modifier = Modifier.clickable(role = Role.Button) { showEditDialog = true },
-            )
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.mgmt_log_manual)) },
-                leadingContent = { Icon(Icons.AutoMirrored.Rounded.EventNote, contentDescription = null) },
-                modifier = Modifier.clickable(role = Role.Button) { showManualRecordDialog = true },
-            )
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.mgmt_view_history)) },
-                supportingContent = {
-                    Text(
-                        pluralStringResource(
-                            R.plurals.record_count_label,
-                            tracker.totalRecords,
-                            tracker.totalRecords,
-                        ),
-                    )
-                },
-                leadingContent = { Icon(Icons.Rounded.History, contentDescription = null) },
-                modifier = Modifier.clickable(role = Role.Button) { requestHistory = true },
-            )
-
-            if (tracker.totalRecords > 0) {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.mgmt_add_note)) },
-                    leadingContent = {
-                        Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null)
+                    headlineContent = { Text(stringResource(R.string.mgmt_edit_tracker)) },
+                    leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button) { showEditDialog = true },
+                )
+
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mgmt_log_manual)) },
+                    leadingContent = { Icon(Icons.AutoMirrored.Rounded.EventNote, contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button) { showManualRecordDialog = true },
+                )
+
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mgmt_view_history)) },
+                    supportingContent = {
+                        Text(
+                            pluralStringResource(
+                                R.plurals.record_count_label,
+                                tracker.totalRecords,
+                                tracker.totalRecords,
+                            ),
+                        )
                     },
-                    modifier = Modifier.clickable(role = Role.Button) { showNoteDialog = true },
+                    leadingContent = { Icon(Icons.Rounded.History, contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button) { requestHistory = true },
+                )
+
+                if (tracker.totalRecords > 0) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.mgmt_add_note)) },
+                        leadingContent = {
+                            Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(role = Role.Button) { showNoteDialog = true },
+                    )
+                }
+
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mgmt_archive_tracker)) },
+                    leadingContent = { Icon(Icons.Rounded.Archive, contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button) { onArchive() },
+                )
+
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mgmt_delete_tracker)) },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    colors = ListItemDefaults.colors(
+                        headlineColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.clickable(role = Role.Button) {
+                        showDeleteConfirmation = true
+                    },
                 )
             }
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.mgmt_archive_tracker)) },
-                leadingContent = { Icon(Icons.Rounded.Archive, contentDescription = null) },
-                modifier = Modifier.clickable(role = Role.Button) { onArchive() },
-            )
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.mgmt_delete_tracker)) },
-                leadingContent = {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    headlineColor = MaterialTheme.colorScheme.error,
-                ),
-                modifier = Modifier.clickable(role = Role.Button) {
-                    showDeleteConfirmation = true
-                },
-            )
         }
     }
 

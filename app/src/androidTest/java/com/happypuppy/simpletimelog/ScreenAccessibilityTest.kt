@@ -3,10 +3,12 @@ package com.happypuppy.simpletimelog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -88,5 +90,41 @@ class ScreenAccessibilityTest {
         val trustBadge = composeRule.activity.getString(R.string.about_trust_badge)
         composeRule.onNodeWithText(trustBadge).assertExists()
         checkAllWindows()
+    }
+
+    @Test
+    fun seededTrackersCardsFocusSwipeAndDialog_passAccessibilityChecks() {
+        val addCd = composeRule.activity.getString(R.string.cd_add_tracker)
+        val customLabel = composeRule.activity.getString(R.string.preset_custom)
+        val fieldName = composeRule.activity.getString(R.string.field_name)
+        val createLabel = composeRule.activity.getString(R.string.action_create)
+
+        composeRule.onNodeWithContentDescription(addCd).performClick()
+        composeRule.onNodeWithContentDescription(customLabel).performClick()
+        checkAllWindows()
+
+        composeRule.onNodeWithText(fieldName).performTextInput("Audit Run")
+        composeRule.onNodeWithText(createLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Audit Run").fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        val focusCd = composeRule.activity.getString(R.string.view_mode_focus)
+        composeRule.onNodeWithContentDescription(focusCd).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Audit Run").fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        val swipeCd = composeRule.activity.getString(R.string.view_mode_swipe)
+        composeRule.onNodeWithContentDescription(swipeCd).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Audit Run").fetchSemanticsNodes().isNotEmpty()
+        }
+        checkAllWindows()
+
+        val cardsCd = composeRule.activity.getString(R.string.view_mode_cards)
+        composeRule.onNodeWithContentDescription(cardsCd).performClick()
     }
 }

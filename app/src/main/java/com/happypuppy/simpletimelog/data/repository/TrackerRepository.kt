@@ -1,7 +1,9 @@
 package com.happypuppy.simpletimelog.data.repository
 
+import androidx.room.withTransaction
 import com.happypuppy.simpletimelog.data.dao.TimestampRecordDao
 import com.happypuppy.simpletimelog.data.dao.TrackerDao
+import com.happypuppy.simpletimelog.data.database.SimpleTimeLogDatabase
 import com.happypuppy.simpletimelog.data.entity.TimestampRecordEntity
 import com.happypuppy.simpletimelog.data.entity.TrackerEntity
 import com.happypuppy.simpletimelog.domain.model.TimelineDayGroup
@@ -12,9 +14,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Duration as JavaDuration
@@ -32,9 +35,11 @@ class TrackerRepository internal constructor(
     private val zoneProvider: () -> ZoneId,
     private val nowProvider: () -> Long,
     private val dayFlow: Flow<LocalDate>,
+    private val transactionRunner: suspend (suspend () -> ImportSummary) -> ImportSummary = { it() },
 ) {
     @Inject
     constructor(
+        database: SimpleTimeLogDatabase,
         trackerDao: TrackerDao,
         timestampRecordDao: TimestampRecordDao,
     ) : this(
@@ -43,6 +48,7 @@ class TrackerRepository internal constructor(
         zoneProvider = { ZoneId.systemDefault() },
         nowProvider = { System.currentTimeMillis() },
         dayFlow = midnightDayFlow { ZoneId.systemDefault() },
+        transactionRunner = { block -> database.withTransaction { block() } },
     )
 
     private val toggleMutex = Mutex()
@@ -56,13 +62,23 @@ class TrackerRepository internal constructor(
         dayRefreshTrigger.tryEmit(Unit)
     }
 
+    private fun observeDateAndZone(): Flow<Pair<LocalDate, ZoneId>> = merge(
+        dayFlow.map { it to zoneProvider() },
+        dayRefreshTrigger.map {
+            val zone = zoneProvider()
+            Instant.ofEpochMilli(nowProvider()).atZone(zone).toLocalDate() to zone
+        },
+    )
+
+    fun observeCurrentDate(): Flow<LocalDate> = observeDateAndZone()
+        .map { it.first }
+        .distinctUntilChanged()
+
     fun getAllTrackers(): Flow<List<Tracker>> = combine(
         trackerDao.getAllTrackers(),
         timestampRecordDao.observeRecordCount(),
-        dayFlow,
-        dayRefreshTrigger.onStart { emit(Unit) },
-    ) { trackers, _, today, _ ->
-        val zone = zoneProvider()
+        observeDateAndZone(),
+    ) { trackers, _, (today, zone) ->
         val (todayStart, todayEnd) = todayBoundsMs(today, zone)
         val stats = timestampRecordDao.getTrackerStatsSnapshot(todayStart, todayEnd)
         mapTrackers(trackers, stats)
@@ -71,9 +87,9 @@ class TrackerRepository internal constructor(
     fun getArchivedTrackers(): Flow<List<Tracker>> = combine(
         trackerDao.getArchivedTrackers(),
         timestampRecordDao.observeRecordCount(),
-    ) { trackers, _ ->
-        val zone = zoneProvider()
-        val (todayStart, todayEnd) = todayBoundsMs(LocalDate.now(zone), zone)
+        observeDateAndZone(),
+    ) { trackers, _, (today, zone) ->
+        val (todayStart, todayEnd) = todayBoundsMs(today, zone)
         val stats = timestampRecordDao.getTrackerStatsSnapshot(todayStart, todayEnd)
         mapTrackers(trackers, stats)
     }
@@ -110,8 +126,11 @@ class TrackerRepository internal constructor(
         emoji: String?,
         colorHex: String?,
         mode: TrackerMode? = null,
-    ) {
-        val existing = trackerDao.getTrackerById(id) ?: return
+    ) = toggleMutex.withLock {
+        val existing = trackerDao.getTrackerById(id) ?: return@withLock
+        if (mode == TrackerMode.INSTANT) {
+            timestampRecordDao.stopRunningForTracker(id, endTime = nowProvider())
+        }
         trackerDao.updateTracker(
             existing.copy(
                 name = name.trim(),
@@ -122,7 +141,8 @@ class TrackerRepository internal constructor(
         )
     }
 
-    suspend fun archiveTracker(id: Long) {
+    suspend fun archiveTracker(id: Long) = toggleMutex.withLock {
+        timestampRecordDao.stopRunningForTracker(id, endTime = nowProvider())
         trackerDao.archiveTracker(id)
     }
 
@@ -130,9 +150,10 @@ class TrackerRepository internal constructor(
         trackerDao.restoreTracker(id)
     }
 
-    suspend fun archiveTrackers(ids: List<Long>): Int {
-        if (ids.isEmpty()) return 0
-        return trackerDao.archiveTrackers(ids)
+    suspend fun archiveTrackers(ids: List<Long>): Int = toggleMutex.withLock {
+        if (ids.isEmpty()) return@withLock 0
+        timestampRecordDao.stopRunningForTrackers(ids, endTime = nowProvider())
+        trackerDao.archiveTrackers(ids)
     }
 
     suspend fun restoreTrackers(ids: List<Long>): Int {
@@ -349,57 +370,92 @@ class TrackerRepository internal constructor(
         return importParsedTrackers(parsed)
     }
 
-    private suspend fun importParsedTrackers(parsed: List<BackupTrackerRecord>): ImportSummary {
+    internal suspend fun importParsedTrackers(parsed: List<BackupTrackerRecord>): ImportSummary {
         if (parsed.isEmpty()) return ImportSummary(0, 0)
-        val existingByName = trackerDao.getAllTrackersSnapshot()
-            .associateBy { it.name.trim().lowercase() }
-            .toMutableMap()
-        val existingRecords = timestampRecordDao.getAllRecordsSnapshot()
-            .map { Triple(it.trackerId, it.startTimestamp, it.endTimestamp) }
-            .toMutableSet()
+        return toggleMutex.withLock {
+            transactionRunner {
+                val existingByName = trackerDao.getAllTrackersSnapshot()
+                    .associateBy { it.name.trim().lowercase() }
+                    .toMutableMap()
+                val allExistingRecords = timestampRecordDao.getAllRecordsSnapshot()
+                val existingRecords = allExistingRecords
+                    .map { Triple(it.trackerId, it.startTimestamp, it.endTimestamp) }
+                    .toMutableSet()
+                val runningTrackerIds = allExistingRecords
+                    .filter { it.endTimestamp == null }
+                    .map { it.trackerId }
+                    .toMutableSet()
 
-        var trackersImported = 0
-        var recordsImported = 0
-        var nextOrder = trackerDao.getNextSortOrder()
+                var trackersImported = 0
+                var recordsImported = 0
+                var nextOrder = trackerDao.getNextSortOrder()
 
-        for (item in parsed) {
-            val key = item.name.trim().lowercase()
-            val trackerId = existingByName[key]?.id ?: run {
-                val newEntity = TrackerEntity(
-                    name = item.name.trim(),
-                    emoji = item.emoji,
-                    colorHex = item.colorHex,
-                    createdAt = item.createdAt,
-                    isArchived = item.isArchived,
-                    mode = item.mode.name,
-                    sortOrder = nextOrder++,
-                )
-                val insertedId = trackerDao.insertTracker(newEntity)
-                existingByName[key] = newEntity.copy(id = insertedId)
-                trackersImported++
-                insertedId
-            }
+                for (item in parsed) {
+                    val key = item.name.trim().lowercase()
+                    val existingEntity = existingByName[key]
+                    val trackerId: Long
+                    val effectiveMode: TrackerMode
+                    if (existingEntity != null) {
+                        trackerId = existingEntity.id
+                        effectiveMode = parseTrackerMode(existingEntity.mode)
+                    } else {
+                        val newEntity = TrackerEntity(
+                            name = item.name.trim(),
+                            emoji = item.emoji,
+                            colorHex = item.colorHex,
+                            createdAt = item.createdAt,
+                            isArchived = item.isArchived,
+                            mode = item.mode.name,
+                            sortOrder = nextOrder++,
+                        )
+                        val insertedId = trackerDao.insertTracker(newEntity)
+                        existingByName[key] = newEntity.copy(id = insertedId)
+                        trackersImported++
+                        trackerId = insertedId
+                        effectiveMode = item.mode
+                    }
 
-            val toInsert = item.records.mapNotNull { rec ->
-                val sig = Triple(trackerId, rec.startTimestamp, rec.endTimestamp)
-                if (existingRecords.add(sig)) {
-                    TimestampRecordEntity(
-                        trackerId = trackerId,
-                        startTimestamp = rec.startTimestamp,
-                        endTimestamp = rec.endTimestamp,
-                        deltaDurationMs = rec.deltaDurationMs,
-                        note = rec.note,
-                    )
-                } else {
-                    null
+                    val toInsert = item.records.mapNotNull { rec ->
+                        val normalizedEnd: Long?
+                        val normalizedDelta: Long?
+                        if (rec.endTimestamp == null) {
+                            if (effectiveMode == TrackerMode.INSTANT) {
+                                normalizedEnd = rec.startTimestamp
+                                normalizedDelta = 0L
+                            } else if (runningTrackerIds.add(trackerId)) {
+                                normalizedEnd = null
+                                normalizedDelta = null
+                            } else {
+                                return@mapNotNull null
+                            }
+                        } else {
+                            if (rec.endTimestamp < rec.startTimestamp) return@mapNotNull null
+                            normalizedEnd = rec.endTimestamp
+                            normalizedDelta = rec.deltaDurationMs?.takeIf { it >= 0L }
+                                ?: (rec.endTimestamp - rec.startTimestamp).coerceAtLeast(0L)
+                        }
+
+                        val sig = Triple(trackerId, rec.startTimestamp, normalizedEnd)
+                        if (existingRecords.add(sig)) {
+                            TimestampRecordEntity(
+                                trackerId = trackerId,
+                                startTimestamp = rec.startTimestamp,
+                                endTimestamp = normalizedEnd,
+                                deltaDurationMs = normalizedDelta,
+                                note = rec.note,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                    if (toInsert.isNotEmpty()) {
+                        timestampRecordDao.insertRecords(toInsert)
+                        recordsImported += toInsert.size
+                    }
                 }
-            }
-            if (toInsert.isNotEmpty()) {
-                timestampRecordDao.insertRecords(toInsert)
-                recordsImported += toInsert.size
+                ImportSummary(trackersImported, recordsImported)
             }
         }
-        return ImportSummary(trackersImported, recordsImported)
     }
 
     companion object {

@@ -1,8 +1,10 @@
 package com.happypuppy.simpletimelog.ui.viewmodel
 
 import android.util.Log
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.data.repository.ImportSummary
 import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
 import com.happypuppy.simpletimelog.data.repository.TrackerRepository
@@ -15,6 +17,7 @@ import com.happypuppy.simpletimelog.domain.model.Tracker
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
 import com.happypuppy.simpletimelog.domain.model.TrackerViewMode
+import com.happypuppy.simpletimelog.ui.util.UiText
 import com.happypuppy.simpletimelog.widget.GlanceWidgetUpdater
 import com.happypuppy.simpletimelog.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,11 +34,12 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 data class SnackbarFeedback(
-    val message: String,
-    val undoLabel: String? = null,
+    val message: UiText,
+    val undoLabel: UiText? = null,
     val onUndo: (() -> Unit)? = null,
 )
 
@@ -44,6 +48,7 @@ class TrackerViewModel internal constructor(
     private val repository: TrackerRepository,
     private val themePreferencesRepository: ThemePreferencesRepository,
     private val widgetUpdater: WidgetUpdater,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     @Inject
@@ -51,29 +56,42 @@ class TrackerViewModel internal constructor(
         repository: TrackerRepository,
         themePreferencesRepository: ThemePreferencesRepository,
         widgetUpdater: GlanceWidgetUpdater,
+        savedStateHandle: SavedStateHandle,
     ) : this(
         repository = repository,
         themePreferencesRepository = themePreferencesRepository,
         widgetUpdater = widgetUpdater as WidgetUpdater,
+        savedStateHandle = savedStateHandle,
     )
 
     private val _snackbarFeedback = Channel<SnackbarFeedback>(Channel.BUFFERED)
     val snackbarFeedback: Flow<SnackbarFeedback> = _snackbarFeedback.receiveAsFlow()
 
-    val userMessage: Flow<String> = snackbarFeedback.map { it.message }
+    val userMessage: Flow<UiText> = snackbarFeedback.map { it.message }
 
-    private fun safeLaunch(errorMessage: String, block: suspend () -> Unit) {
+    private fun safeLaunch(
+        logTagMessage: String,
+        errorText: UiText = UiText.StringResource(R.string.msg_generic_error),
+        block: suspend () -> Unit,
+    ) {
         viewModelScope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, errorMessage, e)
-                _snackbarFeedback.send(SnackbarFeedback(errorMessage))
+                Log.e(TAG, logTagMessage, e)
+                _snackbarFeedback.send(SnackbarFeedback(errorText))
             }
         }
     }
+
+    val currentDate: StateFlow<LocalDate> = repository.observeCurrentDate()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = LocalDate.now(),
+        )
 
     val userPreferences: StateFlow<UserPreferences> = themePreferencesRepository.userPreferences
         .stateIn(
@@ -153,7 +171,9 @@ class TrackerViewModel internal constructor(
     ) = safeLaunch("Failed to create \"$name\"") {
         repository.createTracker(name, emoji, colorHex, mode)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Created \"$name\""))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_created, listOf(name))),
+        )
     }
 
     fun createAndStart(
@@ -165,12 +185,14 @@ class TrackerViewModel internal constructor(
         val trackerId = repository.createTracker(name, emoji, colorHex, mode)
         repository.startTracker(trackerId)
         widgetUpdater.refresh()
-        val msg = if (mode == TrackerMode.INSTANT) {
-            "Stamped \"$name\""
+        val resId = if (mode == TrackerMode.INSTANT) {
+            R.string.msg_stamped
         } else {
-            "Created and started \"$name\""
+            R.string.msg_created_started
         }
-        _snackbarFeedback.send(SnackbarFeedback(msg))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(resId, listOf(name))),
+        )
     }
 
     fun toggleTracker(trackerId: Long) = safeLaunch("Failed to toggle tracker") {
@@ -178,7 +200,14 @@ class TrackerViewModel internal constructor(
         val wasInstant = repository.toggleTracker(trackerId)
         widgetUpdater.refresh()
         if (wasInstant) {
-            _snackbarFeedback.send(SnackbarFeedback("Stamped \"${tracker?.name ?: "tracker"}\""))
+            _snackbarFeedback.send(
+                SnackbarFeedback(
+                    UiText.StringResource(
+                        R.string.msg_stamped,
+                        listOf(tracker?.name ?: FALLBACK_TRACKER_LABEL),
+                    ),
+                ),
+            )
         }
     }
 
@@ -214,7 +243,9 @@ class TrackerViewModel internal constructor(
     ) = safeLaunch("Failed to add record") {
         repository.addManualRecord(trackerId, startTimestampMs, endTimestampMs, note)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Entry logged"))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_record_added)),
+        )
     }
 
     fun updateRecord(
@@ -225,26 +256,40 @@ class TrackerViewModel internal constructor(
     ) = safeLaunch("Failed to update record") {
         repository.updateRecord(recordId, startTimestampMs, endTimestampMs, note)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Record updated"))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_record_updated)),
+        )
     }
 
     fun deleteRecord(recordId: Long) = safeLaunch("Failed to delete record") {
         repository.deleteRecord(recordId)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Record deleted"))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_record_deleted)),
+        )
     }
 
     fun addNoteToLastRecord(trackerId: Long, note: String) = safeLaunch("Failed to add note") {
         repository.updateLastRecordNote(trackerId, note)
-        _snackbarFeedback.send(SnackbarFeedback("Note added"))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_note_added)),
+        )
     }
 
     fun deleteTracker(trackerId: Long) = safeLaunch("Failed to delete tracker") {
         val tracker = trackers.value.find { it.id == trackerId }
             ?: archivedTrackers.value.find { it.id == trackerId }
         repository.deleteTracker(trackerId)
+        synchronized(recordsCache) { recordsCache.remove(trackerId) }
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Deleted \"${tracker?.name ?: "tracker"}\""))
+        _snackbarFeedback.send(
+            SnackbarFeedback(
+                UiText.StringResource(
+                    R.string.msg_deleted,
+                    listOf(tracker?.name ?: FALLBACK_TRACKER_LABEL),
+                ),
+            ),
+        )
     }
 
     fun updateTracker(
@@ -256,7 +301,9 @@ class TrackerViewModel internal constructor(
     ) = safeLaunch("Failed to update \"$name\"") {
         repository.updateTracker(trackerId, name, emoji, colorHex, mode)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Updated \"$name\""))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.StringResource(R.string.msg_updated, listOf(name))),
+        )
     }
 
     fun archiveTracker(trackerId: Long) = safeLaunch("Failed to archive tracker") {
@@ -265,8 +312,11 @@ class TrackerViewModel internal constructor(
         widgetUpdater.refresh()
         _snackbarFeedback.send(
             SnackbarFeedback(
-                message = "Archived \"${tracker?.name ?: "tracker"}\"",
-                undoLabel = "Undo",
+                message = UiText.StringResource(
+                    R.string.msg_archived,
+                    listOf(tracker?.name ?: FALLBACK_TRACKER_LABEL),
+                ),
+                undoLabel = UiText.StringResource(R.string.action_undo),
                 onUndo = { restoreTracker(trackerId) },
             ),
         )
@@ -276,13 +326,22 @@ class TrackerViewModel internal constructor(
         val tracker = archivedTrackers.value.find { it.id == trackerId }
         repository.restoreTracker(trackerId)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Restored \"${tracker?.name ?: "tracker"}\""))
+        _snackbarFeedback.send(
+            SnackbarFeedback(
+                UiText.StringResource(
+                    R.string.msg_restored,
+                    listOf(tracker?.name ?: FALLBACK_TRACKER_LABEL),
+                ),
+            ),
+        )
     }
 
     fun restoreTrackers(ids: List<Long>) = safeLaunch("Failed to restore trackers") {
         val count = repository.restoreTrackers(ids)
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Restored $count tracker(s)"))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.PluralResource(R.plurals.msg_restored_many, count)),
+        )
     }
 
     fun moveTracker(trackerId: Long, delta: Int) = safeLaunch("Failed to reorder trackers") {
@@ -307,76 +366,100 @@ class TrackerViewModel internal constructor(
     fun stopAll() = safeLaunch("Failed to stop trackers") {
         val stopped = repository.stopAllRunning()
         widgetUpdater.refresh()
-        _snackbarFeedback.send(SnackbarFeedback("Stopped $stopped tracker(s)"))
+        _snackbarFeedback.send(
+            SnackbarFeedback(UiText.PluralResource(R.plurals.msg_stopped_many, stopped)),
+        )
     }
 
     suspend fun buildJsonBackup(): Pair<String, Int> = repository.exportJson()
 
     suspend fun buildCsvExport(): Pair<String, Int> = repository.exportCsv()
 
-    fun importJson(raw: String) = safeLaunch("Could not import file") {
+    fun importJson(raw: String) = safeLaunch(
+        logTagMessage = "Could not import JSON file",
+        errorText = UiText.StringResource(R.string.msg_import_error),
+    ) {
         val summary: ImportSummary = repository.importJson(raw)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
-            SnackbarFeedback("Imported ${summary.trackersImported} tracker(s) and ${summary.recordsImported} record(s)"),
+            SnackbarFeedback(
+                UiText.StringResource(
+                    R.string.msg_import_success,
+                    listOf(summary.trackersImported, summary.recordsImported),
+                ),
+            ),
         )
     }
 
-    fun importCsv(raw: String) = safeLaunch("Could not import file") {
+    fun importCsv(raw: String) = safeLaunch(
+        logTagMessage = "Could not import CSV file",
+        errorText = UiText.StringResource(R.string.msg_import_error),
+    ) {
         val summary: ImportSummary = repository.importCsv(raw)
         widgetUpdater.refresh()
         _snackbarFeedback.send(
-            SnackbarFeedback("Imported ${summary.trackersImported} tracker(s) and ${summary.recordsImported} record(s)"),
+            SnackbarFeedback(
+                UiText.StringResource(
+                    R.string.msg_import_success,
+                    listOf(summary.trackersImported, summary.recordsImported),
+                ),
+            ),
         )
     }
 
-    fun notifyMessage(message: String) = safeLaunch(message) {
-        _snackbarFeedback.send(SnackbarFeedback(message))
-    }
-
-    private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _selectedIds = MutableStateFlow(
+        savedStateHandle.get<LongArray>(KEY_SELECTED_IDS)?.toSet().orEmpty(),
+    )
     val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
 
     fun toggleSelection(trackerId: Long) {
-        _selectedIds.value = _selectedIds.value.toMutableSet().also { current ->
+        val next = _selectedIds.value.toMutableSet().also { current ->
             if (!current.add(trackerId)) current.remove(trackerId)
         }
+        _selectedIds.value = next
+        savedStateHandle[KEY_SELECTED_IDS] = next.toLongArray()
     }
 
     fun clearSelection() {
         _selectedIds.value = emptySet()
+        savedStateHandle[KEY_SELECTED_IDS] = LongArray(0)
     }
 
     fun archiveSelected() {
-        val ids = _selectedIds.value.toList()
+        val ids = selectedIds.value.toList()
         if (ids.isEmpty()) return
         safeLaunch("Failed to archive selection") {
             val archived = repository.archiveTrackers(ids)
             widgetUpdater.refresh()
             _snackbarFeedback.send(
                 SnackbarFeedback(
-                    message = "Archived $archived tracker(s)",
-                    undoLabel = "Undo",
+                    message = UiText.PluralResource(R.plurals.msg_archived_many, archived),
+                    undoLabel = UiText.StringResource(R.string.action_undo),
                     onUndo = { restoreTrackers(ids) },
                 ),
             )
         }
-        _selectedIds.value = emptySet()
+        clearSelection()
     }
 
     fun deleteSelected() {
-        val ids = _selectedIds.value.toList()
+        val ids = selectedIds.value.toList()
         if (ids.isEmpty()) return
         safeLaunch("Failed to delete selection") {
             val deleted = repository.deleteTrackers(ids)
+            synchronized(recordsCache) { ids.forEach { recordsCache.remove(it) } }
             widgetUpdater.refresh()
-            _snackbarFeedback.send(SnackbarFeedback("Deleted $deleted tracker(s)"))
+            _snackbarFeedback.send(
+                SnackbarFeedback(UiText.PluralResource(R.plurals.msg_deleted_many, deleted)),
+            )
         }
-        _selectedIds.value = emptySet()
+        clearSelection()
     }
 
     companion object {
         private const val TAG = "TrackerViewModel"
+        private const val FALLBACK_TRACKER_LABEL = "tracker"
+        internal const val KEY_SELECTED_IDS = "selected_tracker_ids"
 
         internal fun sortTrackers(
             trackers: List<Tracker>,

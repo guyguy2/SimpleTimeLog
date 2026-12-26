@@ -1,7 +1,9 @@
 package com.happypuppy.simpletimelog.ui.viewmodel
 
 import android.util.Log
+import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
+import com.happypuppy.simpletimelog.R
 import com.happypuppy.simpletimelog.data.repository.ImportSummary
 import com.happypuppy.simpletimelog.data.repository.ThemePreferencesRepository
 import com.happypuppy.simpletimelog.data.repository.TrackerRepository
@@ -12,6 +14,7 @@ import com.happypuppy.simpletimelog.domain.model.Tracker
 import com.happypuppy.simpletimelog.domain.model.TrackerMode
 import com.happypuppy.simpletimelog.domain.model.TrackerSortOrder
 import com.happypuppy.simpletimelog.domain.model.TrackerState
+import com.happypuppy.simpletimelog.ui.util.UiText
 import com.happypuppy.simpletimelog.widget.WidgetUpdater
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -31,9 +34,11 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TrackerViewModelTest {
@@ -50,6 +55,7 @@ class TrackerViewModelTest {
     private val trackersFlow = MutableStateFlow<List<Tracker>>(emptyList())
     private val archivedFlow = MutableStateFlow<List<Tracker>>(emptyList())
     private val timelineFlow = MutableStateFlow<List<TimelineDayGroup>>(emptyList())
+    private val currentDateFlow = MutableStateFlow(LocalDate.parse("2026-12-26"))
     private val themeFlow = MutableStateFlow(ThemeMode.SYSTEM)
     private val prefsFlow = MutableStateFlow(UserPreferences())
 
@@ -65,6 +71,7 @@ class TrackerViewModelTest {
         every { repository.getAllTrackers() } returns trackersFlow
         every { repository.getArchivedTrackers() } returns archivedFlow
         every { repository.getTimelineEvents() } returns timelineFlow
+        every { repository.observeCurrentDate() } returns currentDateFlow
         every { themeRepository.themeMode } returns themeFlow
         every { themeRepository.userPreferences } returns prefsFlow
     }
@@ -75,7 +82,8 @@ class TrackerViewModelTest {
         unmockkStatic(Log::class)
     }
 
-    private fun newViewModel() = TrackerViewModel(repository, themeRepository, widgetUpdater)
+    private fun newViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
+        TrackerViewModel(repository, themeRepository, widgetUpdater, savedStateHandle)
 
     private fun tracker(
         id: Long,
@@ -136,6 +144,18 @@ class TrackerViewModelTest {
     }
 
     @Test
+    fun currentDateStateFlowTracksRepositoryUpdates() = runTest(testDispatcher) {
+        val vm = newViewModel()
+        vm.currentDate.test {
+            awaitItem()
+            val nextDay = LocalDate.parse("2026-12-27")
+            currentDateFlow.value = nextDay
+            assertEquals(nextDay, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun themeModeReflectsRepoFlow() = runTest(testDispatcher) {
         val vm = newViewModel()
         vm.themeMode.test {
@@ -162,7 +182,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.createTracker("Run")
             advanceUntilIdle()
-            assertEquals("Created \"Run\"", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_created, listOf("Run")), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -175,7 +195,10 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.createAndStart("Run", "\uD83C\uDFC3", "#FF0000")
             advanceUntilIdle()
-            assertEquals("Created and started \"Run\"", awaitItem())
+            assertEquals(
+                UiText.StringResource(R.string.msg_created_started, listOf("Run")),
+                awaitItem(),
+            )
             cancelAndIgnoreRemainingEvents()
         }
         coVerify { repository.startTracker(7L) }
@@ -203,7 +226,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.toggleTracker(3L)
             advanceUntilIdle()
-            assertEquals("Stamped \"Water\"", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_stamped, listOf("Water")), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -215,7 +238,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.stopAll()
             advanceUntilIdle()
-            assertEquals("Stopped 4 tracker(s)", awaitItem())
+            assertEquals(UiText.PluralResource(R.plurals.msg_stopped_many, 4), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -227,7 +250,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.addManualRecord(1L, 1000L, 5000L, "morning")
             advanceUntilIdle()
-            assertEquals("Entry logged", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_record_added), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -239,7 +262,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.updateRecord(42L, 1000L, 6000L, "edited")
             advanceUntilIdle()
-            assertEquals("Record updated", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_record_updated), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -251,7 +274,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.deleteRecord(11L)
             advanceUntilIdle()
-            assertEquals("Record deleted", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_record_deleted), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -263,16 +286,18 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.addNoteToLastRecord(2L, "x")
             advanceUntilIdle()
-            assertEquals("Note added", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_note_added), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun deleteTrackerEmitsNamedSnackbar() = runTest(testDispatcher) {
+    fun deleteTrackerEmitsNamedSnackbarAndEvictsRecordsCache() = runTest(testDispatcher) {
         trackersFlow.value = listOf(tracker(5, "Coffee"))
+        every { repository.getRecordsForTracker(5L) } returns flowOf(emptyList())
         coEvery { repository.deleteTracker(5L) } returns Unit
         val vm = newViewModel()
+        val cachedBefore = vm.getRecordsForTracker(5L)
         vm.trackers.test {
             awaitItem()
             awaitItem()
@@ -281,9 +306,11 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.deleteTracker(5L)
             advanceUntilIdle()
-            assertEquals("Deleted \"Coffee\"", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_deleted, listOf("Coffee")), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
+        val cachedAfter = vm.getRecordsForTracker(5L)
+        assertNotSame(cachedBefore, cachedAfter)
     }
 
     @Test
@@ -301,8 +328,8 @@ class TrackerViewModelTest {
             vm.archiveTracker(9L)
             advanceUntilIdle()
             val feedback = awaitItem()
-            assertEquals("Archived \"Sleep\"", feedback.message)
-            assertEquals("Undo", feedback.undoLabel)
+            assertEquals(UiText.StringResource(R.string.msg_archived, listOf("Sleep")), feedback.message)
+            assertEquals(UiText.StringResource(R.string.action_undo), feedback.undoLabel)
             assertNotNull(feedback.onUndo)
             feedback.onUndo?.invoke()
             advanceUntilIdle()
@@ -318,7 +345,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.updateTracker(1L, "Renamed", null, null)
             advanceUntilIdle()
-            assertEquals("Updated \"Renamed\"", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_updated, listOf("Renamed")), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -330,7 +357,22 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.importJson("{}")
             advanceUntilIdle()
-            assertEquals("Imported 2 tracker(s) and 5 record(s)", awaitItem())
+            assertEquals(
+                UiText.StringResource(R.string.msg_import_success, listOf(2, 5)),
+                awaitItem(),
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun importJsonFailureEmitsImportErrorSnackbar() = runTest(testDispatcher) {
+        coEvery { repository.importJson("bad") } throws IllegalArgumentException("bad json")
+        val vm = newViewModel()
+        vm.userMessage.test {
+            vm.importJson("bad")
+            advanceUntilIdle()
+            assertEquals(UiText.StringResource(R.string.msg_import_error), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -342,7 +384,7 @@ class TrackerViewModelTest {
         vm.userMessage.test {
             vm.toggleTracker(99L)
             advanceUntilIdle()
-            assertEquals("Failed to toggle tracker", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_generic_error), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -378,7 +420,7 @@ class TrackerViewModelTest {
         val second = vm.getRecordsForTracker(1L)
         val third = vm.getRecordsForTracker(2L)
         assertSame(first, second)
-        assert(first !== third)
+        assertNotSame(first, third)
     }
 
     @Test
@@ -397,11 +439,24 @@ class TrackerViewModelTest {
     }
 
     @Test
+    fun selectedIdsSurviveViewModelRecreationViaSavedStateHandle() = runTest(testDispatcher) {
+        val handle = SavedStateHandle()
+        val firstVm = newViewModel(handle)
+        firstVm.toggleSelection(10L)
+        firstVm.toggleSelection(20L)
+        advanceUntilIdle()
+
+        val restoredVm = newViewModel(handle)
+        assertEquals(setOf(10L, 20L), restoredVm.selectedIds.value)
+    }
+
+    @Test
     fun clearSelectionEmptiesSet() = runTest(testDispatcher) {
         val vm = newViewModel()
         vm.toggleSelection(1L)
         vm.toggleSelection(2L)
         vm.clearSelection()
+        advanceUntilIdle()
         assertEquals(emptySet<Long>(), vm.selectedIds.value)
     }
 
@@ -411,11 +466,12 @@ class TrackerViewModelTest {
         val vm = newViewModel()
         vm.toggleSelection(1L)
         vm.toggleSelection(2L)
+        advanceUntilIdle()
         vm.userMessage.test {
             vm.archiveSelected()
-            assertEquals(emptySet<Long>(), vm.selectedIds.value)
             advanceUntilIdle()
-            assertEquals("Archived 2 tracker(s)", awaitItem())
+            assertEquals(emptySet<Long>(), vm.selectedIds.value)
+            assertEquals(UiText.PluralResource(R.plurals.msg_archived_many, 2), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
         coVerify(exactly = 1) { repository.archiveTrackers(match { it.toSet() == setOf(1L, 2L) }) }
@@ -427,11 +483,12 @@ class TrackerViewModelTest {
         val vm = newViewModel()
         vm.toggleSelection(3L)
         vm.toggleSelection(4L)
+        advanceUntilIdle()
         vm.userMessage.test {
             vm.deleteSelected()
-            assertEquals(emptySet<Long>(), vm.selectedIds.value)
             advanceUntilIdle()
-            assertEquals("Deleted 2 tracker(s)", awaitItem())
+            assertEquals(emptySet<Long>(), vm.selectedIds.value)
+            assertEquals(UiText.PluralResource(R.plurals.msg_deleted_many, 2), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
         coVerify(exactly = 1) { repository.deleteTrackers(match { it.toSet() == setOf(3L, 4L) }) }
@@ -458,10 +515,11 @@ class TrackerViewModelTest {
         coEvery { repository.archiveTrackers(any()) } throws IllegalStateException("boom")
         val vm = newViewModel()
         vm.toggleSelection(1L)
+        advanceUntilIdle()
         vm.userMessage.test {
             vm.archiveSelected()
             advanceUntilIdle()
-            assertEquals("Failed to archive selection", awaitItem())
+            assertEquals(UiText.StringResource(R.string.msg_generic_error), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }

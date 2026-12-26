@@ -1,6 +1,5 @@
 package com.happypuppy.simpletimelog.ui.screens.settings
 
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -51,9 +50,11 @@ import com.happypuppy.simpletimelog.ui.shared.SettingsSection
 import com.happypuppy.simpletimelog.ui.shared.SettingsSwitchRow
 import com.happypuppy.simpletimelog.ui.shared.ThemePickerSection
 import com.happypuppy.simpletimelog.ui.viewmodel.TrackerViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 @Composable
 fun SettingsScreen(
@@ -82,13 +83,15 @@ fun SettingsScreen(
             try {
                 val (json, count) = withContext(Dispatchers.IO) { viewModel.buildJsonBackup() }
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
-                    }
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Unable to open output stream for JSON export")
+                    out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                 }
                 snackbarHostState.showSnackbar(
                     resources.getString(R.string.msg_export_success, count),
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 snackbarHostState.showSnackbar(exportErrorMsg)
             }
@@ -103,13 +106,15 @@ fun SettingsScreen(
             try {
                 val (csv, count) = withContext(Dispatchers.IO) { viewModel.buildCsvExport() }
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(csv.toByteArray(Charsets.UTF_8))
-                    }
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Unable to open output stream for CSV export")
+                    out.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
                 }
                 snackbarHostState.showSnackbar(
                     resources.getString(R.string.msg_export_success, count),
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 snackbarHostState.showSnackbar(exportErrorMsg)
             }
@@ -130,6 +135,8 @@ fun SettingsScreen(
                 } else {
                     snackbarHostState.showSnackbar(importErrorMsg)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 snackbarHostState.showSnackbar(importErrorMsg)
             }
@@ -150,6 +157,8 @@ fun SettingsScreen(
                 } else {
                     snackbarHostState.showSnackbar(importErrorMsg)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 snackbarHostState.showSnackbar(importErrorMsg)
             }
@@ -173,7 +182,7 @@ fun SettingsScreen(
                 SettingsChoiceOption(ThemeMode.DARK, stringResource(R.string.settings_theme_dark)),
             ),
             onThemeSelected = viewModel::setThemeMode,
-            showDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            showDynamicColor = true,
             dynamicColorTitle = stringResource(R.string.settings_dynamic_color_title),
             dynamicColorSubtitle = stringResource(R.string.settings_dynamic_color_subtitle),
             dynamicColorEnabled = prefs.dynamicColor,

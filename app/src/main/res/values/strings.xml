@@ -37,7 +37,6 @@
     <string name="action_create">Create</string>
     <string name="action_save">Save</string>
     <string name="action_delete">Delete</string>
-    <string name="action_archive">Archive</string>
     <string name="action_restore">Restore</string>
     <string name="action_undo">Undo</string>
     <string name="action_stop_all">Stop all</string>
@@ -139,16 +138,14 @@
     <string name="dialog_stop_all_message">This will stop %1$d running tracker(s).</string>
 
     <!-- Record history & editor -->
-    <string name="history_title_format">%1$s &#8212; History</string>
+    <string name="history_title_format">%1$s &#183; History</string>
     <string name="history_empty_title">No records yet</string>
     <string name="history_empty_subtitle">Tap the tracker to log a span or add a past entry manually.</string>
     <string name="dialog_delete_record_title">Delete record?</string>
     <string name="dialog_delete_record_message">Delete the record from %1$s? This cannot be undone.</string>
     <string name="dialog_edit_record_title">Edit Record</string>
     <string name="dialog_manual_record_title">Log Manual Entry</string>
-    <string name="field_start_date">Start date</string>
     <string name="field_start_time">Start time</string>
-    <string name="field_end_date">End date</string>
     <string name="field_end_time">End time</string>
     <string name="field_include_end_time">Record end time (span)</string>
     <string name="field_note_optional">Note (optional)</string>
@@ -166,7 +163,6 @@
     <string name="day_today">Today</string>
     <string name="day_yesterday">Yesterday</string>
     <string name="day_days_ago">%1$d days ago &#183; %2$s</string>
-    <string name="tracker_unknown">Unknown</string>
 
     <!-- Insights screen -->
     <string name="insights_today">Today</string>
@@ -199,8 +195,6 @@
     <string name="insights_faster_than_avg">%1$d%% faster than average</string>
     <string name="insights_slower_than_avg">%1$d%% slower than average</string>
     <string name="dialog_custom_range_title">Custom Date Range</string>
-    <string name="field_from_date">From</string>
-    <string name="field_to_date">To</string>
 
     <!-- Settings screen (Option A) -->
     <string name="settings_title">Settings</string>
@@ -268,11 +262,23 @@
     <string name="msg_updated">Updated &#8220;%1$s&#8221;</string>
     <string name="msg_deleted">Deleted &#8220;%1$s&#8221;</string>
     <string name="msg_archived">Archived &#8220;%1$s&#8221;</string>
-    <string name="msg_archived_many">Archived %1$d tracker(s)</string>
+    <plurals name="msg_archived_many">
+        <item quantity="one">Archived %1$d tracker</item>
+        <item quantity="other">Archived %1$d trackers</item>
+    </plurals>
     <string name="msg_restored">Restored &#8220;%1$s&#8221;</string>
-    <string name="msg_restored_many">Restored %1$d tracker(s)</string>
-    <string name="msg_deleted_many">Deleted %1$d tracker(s)</string>
-    <string name="msg_stopped_many">Stopped %1$d tracker(s)</string>
+    <plurals name="msg_restored_many">
+        <item quantity="one">Restored %1$d tracker</item>
+        <item quantity="other">Restored %1$d trackers</item>
+    </plurals>
+    <plurals name="msg_deleted_many">
+        <item quantity="one">Deleted %1$d tracker</item>
+        <item quantity="other">Deleted %1$d trackers</item>
+    </plurals>
+    <plurals name="msg_stopped_many">
+        <item quantity="one">Stopped %1$d tracker</item>
+        <item quantity="other">Stopped %1$d trackers</item>
+    </plurals>
     <string name="msg_stamped">Stamped &#8220;%1$s&#8221;</string>
     <string name="msg_record_added">Entry logged</string>
     <string name="msg_record_updated">Record updated</string>
@@ -288,8 +294,9 @@
     <string name="widget_title">Simple Time Log</string>
     <string name="widget_description">Quickly start, stop, or stamp your trackers from the home screen.</string>
     <string name="widget_empty">No trackers yet. Tap to open.</string>
-    <string name="widget_tap_to_open">Tap to open Simple Time Log</string>
     <string name="widget_action_start">Start</string>
     <string name="widget_action_stop">Stop</string>
     <string name="widget_action_stamp">Stamp</string>
+    <string name="widget_cd_action">%1$s %2$s</string>
+    <string name="cd_swipe_archive_tracker">Archive tracker</string>
 </resources>

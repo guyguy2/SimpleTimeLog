@@ -1,6 +1,8 @@
 package com.happypuppy.simpletimelog.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -145,39 +147,6 @@ fun TrackerCard(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showReorderButtons) {
-                            if (canMoveUp) {
-                                IconButton(
-                                    onClick = onMoveUp,
-                                    modifier = Modifier.defaultMinSize(
-                                        minWidth = AppSpacing.minTouchTarget,
-                                        minHeight = AppSpacing.minTouchTarget,
-                                    ),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowUpward,
-                                        contentDescription = stringResource(R.string.cd_move_up),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            if (canMoveDown) {
-                                IconButton(
-                                    onClick = onMoveDown,
-                                    modifier = Modifier.defaultMinSize(
-                                        minWidth = AppSpacing.minTouchTarget,
-                                        minHeight = AppSpacing.minTouchTarget,
-                                    ),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowDownward,
-                                        contentDescription = stringResource(R.string.cd_move_down),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-
                         IconButton(
                             onClick = onOpenOptions,
                             modifier = Modifier.defaultMinSize(
@@ -223,29 +192,78 @@ fun TrackerCard(
                     }
                 }
 
-                if (tracker.totalRecords > 0) {
+                val hasFooter = tracker.totalRecords > 0 || (showReorderButtons && (canMoveUp || canMoveDown))
+                if (hasFooter) {
                     Spacer(modifier = Modifier.height(AppSpacing.xs))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedCounter(
-                            value = tracker.totalRecords,
-                            style = MaterialTheme.typography.bodySmall.tabular(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.card_footer_total_separator),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        AnimatedCounter(
-                            value = tracker.todayRecords,
-                            style = MaterialTheme.typography.bodySmall.tabular(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.card_footer_today_suffix),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (tracker.totalRecords > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                AnimatedCounter(
+                                    value = tracker.totalRecords,
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.card_footer_total_separator),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                AnimatedCounter(
+                                    value = tracker.todayRecords,
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.card_footer_today_suffix),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+
+                        if (showReorderButtons && (canMoveUp || canMoveDown)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (canMoveUp) {
+                                    IconButton(
+                                        onClick = onMoveUp,
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = AppSpacing.minTouchTarget,
+                                            minHeight = AppSpacing.minTouchTarget,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowUpward,
+                                            contentDescription = stringResource(R.string.cd_move_up),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (canMoveDown) {
+                                    IconButton(
+                                        onClick = onMoveDown,
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = AppSpacing.minTouchTarget,
+                                            minHeight = AppSpacing.minTouchTarget,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDownward,
+                                            contentDescription = stringResource(R.string.cd_move_down),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -288,12 +306,17 @@ fun StateIndicatorBadge(
         is TrackerState.Stamped -> "stamped"
     }
 
+    val reducedMotion = LocalReducedMotion.current
     AnimatedContent(
         targetState = state,
         transitionSpec = {
-            (slideInVertically { it } + fadeIn())
-                .togetherWith(slideOutVertically { -it } + fadeOut())
-                .using(SizeTransform(clip = false))
+            if (reducedMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                (slideInVertically { it } + fadeIn())
+                    .togetherWith(slideOutVertically { -it } + fadeOut())
+                    .using(SizeTransform(clip = false))
+            }
         },
         contentKey = { keyOf(it) },
         label = "state_badge",

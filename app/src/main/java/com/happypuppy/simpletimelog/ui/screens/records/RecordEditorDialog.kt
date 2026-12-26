@@ -50,7 +50,20 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val dateLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private fun formatDateLabel(date: LocalDate): String =
+    date.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
+
+internal fun buildEditedInstant(
+    epochDay: Long,
+    hour: Int,
+    minute: Int,
+    second: Int,
+    nano: Int,
+    zone: ZoneId,
+): Instant = LocalDate.ofEpochDay(epochDay)
+    .atTime(LocalTime.of(hour, minute, second, nano))
+    .atZone(zone)
+    .toInstant()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +86,8 @@ fun RecordEditorDialog(
     var startEpochDay by rememberSaveable { mutableLongStateOf(initialStart.toLocalDate().toEpochDay()) }
     var startHour by rememberSaveable { mutableIntStateOf(initialStart.hour) }
     var startMinute by rememberSaveable { mutableIntStateOf(initialStart.minute) }
+    var startSecond by rememberSaveable { mutableIntStateOf(if (initialRecord != null) initialStart.second else 0) }
+    var startNano by rememberSaveable { mutableIntStateOf(if (initialRecord != null) initialStart.nano else 0) }
 
     var includeEndTime by rememberSaveable {
         mutableStateOf(
@@ -85,18 +100,14 @@ fun RecordEditorDialog(
     var endEpochDay by rememberSaveable { mutableLongStateOf(initialEnd.toLocalDate().toEpochDay()) }
     var endHour by rememberSaveable { mutableIntStateOf(initialEnd.hour) }
     var endMinute by rememberSaveable { mutableIntStateOf(initialEnd.minute) }
+    var endSecond by rememberSaveable { mutableIntStateOf(if (initialRecord?.endTimestamp != null) initialEnd.second else 0) }
+    var endNano by rememberSaveable { mutableIntStateOf(if (initialRecord?.endTimestamp != null) initialEnd.nano else 0) }
     var note by rememberSaveable { mutableStateOf(initialRecord?.note.orEmpty()) }
 
     var activePicker by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val startInstant = LocalDate.ofEpochDay(startEpochDay)
-        .atTime(LocalTime.of(startHour, startMinute))
-        .atZone(zone)
-        .toInstant()
-    val endInstant = LocalDate.ofEpochDay(endEpochDay)
-        .atTime(LocalTime.of(endHour, endMinute))
-        .atZone(zone)
-        .toInstant()
+    val startInstant = buildEditedInstant(startEpochDay, startHour, startMinute, startSecond, startNano, zone)
+    val endInstant = buildEditedInstant(endEpochDay, endHour, endMinute, endSecond, endNano, zone)
 
     val isInvalidRange = includeEndTime && endInstant.isBefore(startInstant)
 
@@ -127,7 +138,7 @@ fun RecordEditorDialog(
                             .heightIn(min = AppSpacing.minTouchTarget),
                     ) {
                         Text(
-                            text = LocalDate.ofEpochDay(startEpochDay).format(dateLabelFormatter),
+                            text = formatDateLabel(LocalDate.ofEpochDay(startEpochDay)),
                             style = MaterialTheme.typography.bodyMedium.tabular(),
                         )
                     }
@@ -183,7 +194,7 @@ fun RecordEditorDialog(
                                 .heightIn(min = AppSpacing.minTouchTarget),
                         ) {
                             Text(
-                                text = LocalDate.ofEpochDay(endEpochDay).format(dateLabelFormatter),
+                                text = formatDateLabel(LocalDate.ofEpochDay(endEpochDay)),
                                 style = MaterialTheme.typography.bodyMedium.tabular(),
                             )
                         }
@@ -313,9 +324,13 @@ fun RecordEditorDialog(
                             if (isStart) {
                                 startHour = timePickerState.hour
                                 startMinute = timePickerState.minute
+                                startSecond = 0
+                                startNano = 0
                             } else {
                                 endHour = timePickerState.hour
                                 endMinute = timePickerState.minute
+                                endSecond = 0
+                                endNano = 0
                             }
                             activePicker = null
                         },

@@ -98,4 +98,44 @@ class BackupManagerTest {
         assertEquals(900_000L, parsed[0].records[0].deltaDurationMs)
         assertEquals("Felt \"great\",\nfast pace", parsed[0].records[0].note)
     }
+
+    @Test
+    fun jsonImportDropsInvertedRangesAndClampsNegativeDelta() {
+        val raw = """
+            {
+              "app": "SimpleTimeLog",
+              "schemaVersion": 1,
+              "trackers": [
+                {
+                  "name": "Run",
+                  "mode": "SPAN",
+                  "records": [
+                    { "startTimestamp": 50000, "endTimestamp": 40000, "deltaDurationMs": -10000 },
+                    { "startTimestamp": 10000, "endTimestamp": 70000, "deltaDurationMs": -500 }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BackupManager.parseJson(raw)
+        assertEquals(1, parsed.size)
+        assertEquals(1, parsed[0].records.size)
+        assertEquals(60_000L, parsed[0].records[0].deltaDurationMs)
+    }
+
+    @Test
+    fun csvImportDropsInvertedRangesAndClampsNegativeDelta() {
+        val raw = """
+            tracker_name,tracker_mode,start_iso,end_iso,duration_ms,note
+            Run,SPAN,50000,40000,-10000,bad
+            Run,SPAN,10000,70000,-500,fixed
+        """.trimIndent()
+
+        val parsed = BackupManager.parseCsv(raw)
+        assertEquals(1, parsed.size)
+        assertEquals(1, parsed[0].records.size)
+        assertEquals(60_000L, parsed[0].records[0].deltaDurationMs)
+        assertEquals("fixed", parsed[0].records[0].note)
+    }
 }
